@@ -1,7 +1,7 @@
 // Utility functions for caching data in localStorage
 
 const CACHE_PREFIX = 'taskmaster_cache_';
-const CACHE_EXPIRY = 5 * 60 * 1000; // 5 minutes cache expiry
+const CACHE_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours cache expiry for better offline access
 
 interface CacheItem<T> {
   data: T;

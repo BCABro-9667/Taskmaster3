@@ -38,8 +38,8 @@ export function useUrls(userId: string | null | undefined) {
     // Fetch from database if not in cache
     const data = await getUrlsFromDb(userId!);
     
-    // Cache the result
-    setCache(`urls_${userId}`, data);
+    // Cache the result with a longer expiration for offline access
+    setCache(`urls_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
     
     return data;
   };
@@ -48,7 +48,7 @@ export function useUrls(userId: string | null | undefined) {
     queryKey,
     queryFn: () => queryFn(),
     enabled: !!userId,
-    staleTime: 1000 * 60, // 1 minute
+    staleTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -71,7 +71,7 @@ export function useCreateUrl(userId: string | null | undefined) {
       // Update cache with new URL
       const cachedUrls = getCache<Url[]>(`urls_${userId}`);
       if (cachedUrls) {
-        setCache(`urls_${userId}`, [newUrl, ...cachedUrls]);
+        setCache(`urls_${userId}`, [newUrl, ...cachedUrls], 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });
@@ -99,7 +99,7 @@ export function useUpdateUrl(userId: string | null | undefined) {
         const updatedUrls = cachedUrls.map(url => 
           url.id === updatedUrl?.id ? updatedUrl : url
         );
-        setCache(`urls_${userId}`, updatedUrls);
+        setCache(`urls_${userId}`, updatedUrls, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });
@@ -124,7 +124,7 @@ export function useDeleteUrl(userId: string | null | undefined) {
       const cachedUrls = getCache<Url[]>(`urls_${userId}`);
       if (cachedUrls) {
         const updatedUrls = cachedUrls.filter(url => url.id !== urlId);
-        setCache(`urls_${userId}`, updatedUrls);
+        setCache(`urls_${userId}`, updatedUrls, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });
@@ -145,8 +145,8 @@ export function useUrlCategories(userId: string | null | undefined) {
       // Fetch from database if not in cache
       const data = await getUrlCategoriesFromDb(userId!);
       
-      // Cache the result
-      setCache(`url_categories_${userId}`, data);
+      // Cache the result with a longer expiration for offline access
+      setCache(`url_categories_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
       
       return data;
     };
@@ -155,7 +155,7 @@ export function useUrlCategories(userId: string | null | undefined) {
     queryKey,
     queryFn: () => queryFn(),
     enabled: !!userId,
-    staleTime: 1000 * 60 * 5, // 5 minutes for categories
+    staleTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -178,7 +178,7 @@ export function useCreateUrlCategory(userId: string | null | undefined) {
       // Update cache with new category
       const cachedCategories = getCache<UrlCategory[]>(`url_categories_${userId}`);
       if (cachedCategories) {
-        setCache(`url_categories_${userId}`, [...cachedCategories, newCategory]);
+        setCache(`url_categories_${userId}`, [...cachedCategories, newCategory], 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });
@@ -206,7 +206,7 @@ export function useUpdateUrlCategory(userId: string | null | undefined) {
         const updatedCategories = cachedCategories.map(category => 
           category.id === updatedCategory?.id ? updatedCategory : category
         );
-        setCache(`url_categories_${userId}`, updatedCategories);
+        setCache(`url_categories_${userId}`, updatedCategories, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });
@@ -229,7 +229,7 @@ export function useDeleteUrlCategory(userId: string | null | undefined) {
       const cachedCategories = getCache<UrlCategory[]>(`url_categories_${userId}`);
       if (cachedCategories) {
         const updatedCategories = cachedCategories.filter(category => category.id !== categoryId);
-        setCache(`url_categories_${userId}`, updatedCategories);
+        setCache(`url_categories_${userId}`, updatedCategories, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
   });

@@ -29,7 +29,7 @@ const NETWORK_FIRST_URLS = [
 ];
 
 // Increase cache time for static assets
-const STATIC_ASSET_CACHE_TIME = 7 * 24 * 60 * 60; // 7 days
+const STATIC_ASSET_CACHE_TIME = 30 * 24 * 60 * 60; // 30 days
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -118,7 +118,7 @@ self.addEventListener('fetch', (event) => {
             const currentTime = new Date().getTime();
             const age = (currentTime - cachedTime) / 1000; // age in seconds
             
-            // If cached asset is less than 7 days old, return it
+            // If cached asset is less than 30 days old, return it
             if (age < STATIC_ASSET_CACHE_TIME) {
               return cachedResponse;
             }

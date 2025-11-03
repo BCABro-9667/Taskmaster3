@@ -94,8 +94,8 @@ export function useTasks(userId: string | null | undefined, currentUser: User | 
     // Fetch from database if not in cache
     const data = await getTasksFromDb(userId!);
     
-    // Cache the result
-    setCache(`tasks_${userId}`, data);
+    // Cache the result with a longer expiration for offline access
+    setCache(`tasks_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
     
     return data;
   };
@@ -104,7 +104,8 @@ export function useTasks(userId: string | null | undefined, currentUser: User | 
     queryKey,
     queryFn,
     enabled: !!userId,
-    staleTime: 1000 * 60, // 1 minute
+    staleTime: 1000 * 60 * 5, // 5 minutes
+    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -136,7 +137,7 @@ export function useCreateTask(userId: string | null | undefined) {
             // Update cache with new task
             const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
             if (cachedTasks) {
-              setCache(`tasks_${userId}`, [newTask, ...cachedTasks]);
+              setCache(`tasks_${userId}`, [newTask, ...cachedTasks], 24 * 60 * 60 * 1000); // 24 hours
             }
         },
         onSettled: () => {
@@ -208,7 +209,7 @@ export function useUpdateTask(userId: string | null | undefined) {
         const updatedTasks = cachedTasks.map(task => 
           task.id === updatedTask?.id ? updatedTask : task
         );
-        setCache(`tasks_${userId}`, updatedTasks);
+        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {
@@ -247,7 +248,7 @@ export function useDeleteTask(userId: string | null | undefined) {
       const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
       if (cachedTasks) {
         const updatedTasks = cachedTasks.filter(task => task.id !== taskId);
-        setCache(`tasks_${userId}`, updatedTasks);
+        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {
@@ -287,7 +288,7 @@ export function useDeleteCompletedTasks(userId: string | null | undefined) {
       const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
       if (cachedTasks) {
         const updatedTasks = cachedTasks.filter(task => task.status !== 'done');
-        setCache(`tasks_${userId}`, updatedTasks);
+        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {
@@ -314,8 +315,8 @@ export function useAssignees(userId: string | null | undefined) {
     // Fetch from database if not in cache
     const data = await getAssigneesFromDb(userId!);
     
-    // Cache the result
-    setCache(`assignees_${userId}`, data);
+    // Cache the result with a longer expiration for offline access
+    setCache(`assignees_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
     
     return data;
   };
@@ -325,6 +326,7 @@ export function useAssignees(userId: string | null | undefined) {
     queryFn,
     enabled: !!userId,
     staleTime: 1000 * 60 * 5, // 5 minutes
+    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -348,7 +350,7 @@ export function useCreateAssignee(userId: string | null | undefined) {
             // Update cache with new assignee
             const cachedAssignees = getCache<Assignee[]>(`assignees_${userId}`);
             if (cachedAssignees) {
-              setCache(`assignees_${userId}`, [...cachedAssignees, newAssignee]);
+              setCache(`assignees_${userId}`, [...cachedAssignees, newAssignee], 24 * 60 * 60 * 1000); // 24 hours
             }
             
             return newAssignee;

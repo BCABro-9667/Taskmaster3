@@ -27,8 +27,8 @@ export function useNotes(userId: string | null | undefined) {
     // Fetch from database if not in cache
     const data = await getNotesFromDb(userId!);
     
-    // Cache the result
-    setCache(`notes_${userId}`, data);
+    // Cache the result with a longer expiration for offline access
+    setCache(`notes_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
     
     return data;
   };
@@ -37,7 +37,8 @@ export function useNotes(userId: string | null | undefined) {
     queryKey,
     queryFn,
     enabled: !!userId,
-    staleTime: 1000 * 60, // 1 minute
+    staleTime: 1000 * 60 * 5, // 5 minutes
+    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -69,7 +70,7 @@ export function useCreateNote(userId: string | null | undefined) {
       // Update cache with new note
       const cachedNotes = getCache<Note[]>(`notes_${userId}`);
       if (cachedNotes) {
-        setCache(`notes_${userId}`, [newNote, ...cachedNotes]);
+        setCache(`notes_${userId}`, [newNote, ...cachedNotes], 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {
@@ -123,7 +124,7 @@ export function useUpdateNote(userId: string | null | undefined) {
         const updatedNotes = cachedNotes.map(note => 
           note.id === updatedNote?.id ? updatedNote : note
         );
-        setCache(`notes_${userId}`, updatedNotes);
+        setCache(`notes_${userId}`, updatedNotes, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {
@@ -159,7 +160,7 @@ export function useDeleteNote(userId: string | null | undefined) {
       const cachedNotes = getCache<Note[]>(`notes_${userId}`);
       if (cachedNotes) {
         const updatedNotes = cachedNotes.filter(note => note.id !== noteId);
-        setCache(`notes_${userId}`, updatedNotes);
+        setCache(`notes_${userId}`, updatedNotes, 24 * 60 * 60 * 1000); // 24 hours
       }
     },
     onSettled: () => {

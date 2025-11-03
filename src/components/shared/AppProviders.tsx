@@ -54,7 +54,12 @@ export function AppProviders({
     syncOfflineChanges();
 
     // Add an event listener to sync when the app comes back online
-    window.addEventListener('online', syncOfflineChanges);
+    const handleOnline = () => {
+      console.log('App is back online. Attempting to sync offline changes...');
+      syncOfflineChanges();
+    };
+    
+    window.addEventListener('online', handleOnline);
     
     // Listen for custom event to refetch data after sync
     const handleDataChange = () => {
@@ -65,7 +70,7 @@ export function AppProviders({
     window.addEventListener('datachanged', handleDataChange);
     
     return () => {
-      window.removeEventListener('online', syncOfflineChanges);
+      window.removeEventListener('online', handleOnline);
       window.removeEventListener('datachanged', handleDataChange);
     }
   }, []);

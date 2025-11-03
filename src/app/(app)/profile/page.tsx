@@ -382,8 +382,34 @@ export default function ProfilePage() {
             <TabsContent value="storage">
               <div className="mt-6 p-4 bg-muted rounded-lg text-center">
                 <p className="text-muted-foreground">
-                  All data is now stored securely in the cloud database. Local storage functionality has been removed.
+                  All data is now stored securely in the cloud database with local caching for offline access. 
+                  You can access your tasks, notes, and URLs even when offline.
                 </p>
+                <div className="mt-4 flex flex-col sm:flex-row gap-2 justify-center">
+                  <Button 
+                    variant="outline" 
+                    onClick={() => {
+                      if (typeof window !== 'undefined') {
+                        const cacheKeys = Object.keys(localStorage).filter(key => key.startsWith('taskmaster_cache_'));
+                        alert(`You have ${cacheKeys.length} cached items for offline access.`);
+                      }
+                    }}
+                  >
+                    View Cache Status
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => {
+                      if (typeof window !== 'undefined') {
+                        const cacheKeys = Object.keys(localStorage).filter(key => key.startsWith('taskmaster_cache_'));
+                        cacheKeys.forEach(key => localStorage.removeItem(key));
+                        alert('Local cache cleared successfully.');
+                      }
+                    }}
+                  >
+                    Clear Local Cache
+                  </Button>
+                </div>
               </div>
             </TabsContent>
             
