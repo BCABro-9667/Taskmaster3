@@ -1,7 +1,24 @@
-// This file contains client-side utility functions for managing user authentication state in localStorage.
+// This file contains client-side utility functions for managing user authentication state in localStorage and cookies.
 // It is NOT marked with 'use server';
 
 import type { User } from '@/types';
+import { clearAllCache, deleteAppCookie, getAppCookie, setAppCookie } from './cache-utils';
+
+const SESSION_COOKIE_NAME = 'taskmaster_session';
+
+function toCompactCookieUser(user: User): User {
+  return {
+    ...user,
+    profileImageUrl:
+      user.profileImageUrl && user.profileImageUrl.startsWith('data:') && user.profileImageUrl.length > 512
+        ? undefined
+        : user.profileImageUrl,
+    backgroundImageUrl:
+      user.backgroundImageUrl && user.backgroundImageUrl.startsWith('data:') && user.backgroundImageUrl.length > 512
+        ? undefined
+        : user.backgroundImageUrl,
+  };
+}
 
 export function getCurrentUser(): User | null {
   if (typeof window !== 'undefined') {
@@ -11,9 +28,21 @@ export function getCurrentUser(): User | null {
         return JSON.parse(storedUser) as User;
       } catch (error) {
         console.error("Error parsing stored user:", error);
-        // If parsing fails, clear the invalid item
         localStorage.removeItem('currentUser');
-        return null;
+      }
+    }
+
+    const cookieUser = getAppCookie(SESSION_COOKIE_NAME);
+    if (cookieUser) {
+      try {
+        const parsed = JSON.parse(cookieUser) as User;
+        if (parsed && parsed.id) {
+          localStorage.setItem('currentUser', JSON.stringify(parsed));
+          return parsed;
+        }
+      } catch (error) {
+        console.error("Error parsing session cookie:", error);
+        deleteAppCookie(SESSION_COOKIE_NAME);
       }
     }
   }
@@ -23,7 +52,7 @@ export function getCurrentUser(): User | null {
 export function setCurrentUser(user: User): void {
   if (typeof window !== 'undefined') {
     localStorage.setItem('currentUser', JSON.stringify(user));
-     // Dispatch a storage event to notify other parts of the app (like Navbar)
+    setAppCookie(SESSION_COOKIE_NAME, JSON.stringify(toCompactCookieUser(user)));
     window.dispatchEvent(new Event('storage'));
   }
 }
@@ -31,7 +60,8 @@ export function setCurrentUser(user: User): void {
 export function clearCurrentUser(): void {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('currentUser');
-    // Dispatch a storage event to notify other parts of the app
+    deleteAppCookie(SESSION_COOKIE_NAME);
+    clearAllCache();
     window.dispatchEvent(new Event('storage'));
   }
 }

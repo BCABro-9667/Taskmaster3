@@ -65,34 +65,33 @@ const testimonials = [
 
 export function TestimonialsSection() {
   const plugin = React.useRef(
-    Autoplay({ delay: 3000, stopOnInteraction: true })
+    Autoplay({ delay: 3500, stopOnInteraction: false })
   );
-  
-  const [api, setApi] = React.useState<CarouselApi>()
-  const [current, setCurrent] = React.useState(0)
- 
+
+  const [api, setApi] = React.useState<CarouselApi>();
+  const [current, setCurrent] = React.useState(0);
+
   React.useEffect(() => {
     if (!api) {
-      return
+      return;
     }
- 
-    setCurrent(api.selectedScrollSnap())
- 
-    const onSelect = () => {
-      setCurrent(api.selectedScrollSnap())
-    }
- 
-    api.on("select", onSelect)
- 
-    return () => {
-      api.off("select", onSelect)
-    }
-  }, [api])
 
+    setCurrent(api.selectedScrollSnap());
+
+    const onSelect = () => {
+      setCurrent(api.selectedScrollSnap());
+    };
+
+    api.on("select", onSelect);
+
+    return () => {
+      api.off("select", onSelect);
+    };
+  }, [api]);
 
   return (
     <section id="testimonials" className="w-full py-12 md:py-24 lg:py-32 bg-background">
-      <div className="container px-4 md:px-6">
+      <div className="w-full px-[5%]">
         <div className="flex flex-col items-center justify-center space-y-4 text-center mb-12">
           <div className="inline-block rounded-lg bg-accent/10 px-3 py-1 text-sm text-accent font-medium">
             Testimonials
@@ -107,25 +106,22 @@ export function TestimonialsSection() {
         <Carousel
           setApi={setApi}
           plugins={[plugin.current]}
-          className="w-full max-w-6xl mx-auto"
+          className="w-full max-w-2xl mx-auto"
           onMouseEnter={plugin.current.stop}
-          onMouseLeave={plugin.current.reset}
+          onMouseLeave={() => plugin.current.play()}
           opts={{
-            align: "center",
+            align: "start",
             loop: true,
           }}
         >
           <CarouselContent className="-ml-4">
-            {testimonials.map((testimonial, index) => (
-              <CarouselItem key={testimonial.name} className="pl-4 md:basis-1/2 lg:basis-1/3">
-                <div className={cn(
-                    "p-1 h-full transition-transform duration-500 ease-in-out",
-                    current === index ? "scale-100" : "scale-90 opacity-50"
-                  )}>
-                  <Card className="h-full shadow-lg">
+            {testimonials.map((testimonial) => (
+              <CarouselItem key={testimonial.name} className="pl-4 basis-full">
+                <div className="p-2">
+                  <Card className="shadow-lg border-border/60">
                     <CardHeader className="pb-4">
                       <div className="flex items-center gap-4">
-                        <Avatar className="h-12 w-12">
+                        <Avatar className="h-14 w-14">
                           <AvatarImage src={testimonial.avatar} alt={testimonial.name} data-ai-hint={testimonial.avatarHint} />
                           <AvatarFallback>{testimonial.avatarFallback}</AvatarFallback>
                         </Avatar>
@@ -135,16 +131,18 @@ export function TestimonialsSection() {
                         </div>
                       </div>
                     </CardHeader>
-                    <CardContent>
-                      <div className="flex mb-2">
+                    <CardContent className="space-y-4">
+                      <div className="flex">
                         {Array(testimonial.stars).fill(0).map((_, i) => (
                           <Star key={i} className="h-5 w-5 fill-yellow-400 text-yellow-400" />
                         ))}
                         {Array(5 - testimonial.stars).fill(0).map((_, i) => (
-                           <Star key={i+testimonial.stars} className="h-5 w-5 text-muted-foreground" />
+                          <Star key={i + testimonial.stars} className="h-5 w-5 text-muted-foreground" />
                         ))}
                       </div>
-                      <p className="text-muted-foreground text-sm leading-relaxed">"{testimonial.text}"</p>
+                      <p className="text-muted-foreground text-base leading-relaxed">
+                        &ldquo;{testimonial.text}&rdquo;
+                      </p>
                     </CardContent>
                   </Card>
                 </div>
@@ -154,6 +152,21 @@ export function TestimonialsSection() {
           <CarouselPrevious className="hidden sm:flex" />
           <CarouselNext className="hidden sm:flex" />
         </Carousel>
+
+        <div className="flex justify-center gap-2 mt-6">
+          {testimonials.map((t, index) => (
+            <button
+              key={t.name}
+              type="button"
+              onClick={() => api?.scrollTo(index)}
+              aria-label={`View testimonial from ${t.name}`}
+              className={cn(
+                "h-2.5 rounded-full transition-all duration-300",
+                current === index ? "w-6 bg-primary" : "w-2.5 bg-muted-foreground/30 hover:bg-muted-foreground/50"
+              )}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

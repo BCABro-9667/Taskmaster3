@@ -40,6 +40,9 @@ import { getCurrentUser as clientAuthGetCurrentUser } from '@/lib/client-auth';
 import { useLoadingBar } from '@/hooks/use-loading-bar';
 import { useRouter } from 'next/navigation';
 import { useAssignees } from '@/hooks/use-tasks';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useQueryClient } from '@tanstack/react-query';
+import { clearCache } from '@/lib/cache-utils';
 
 
 export default function AssigneesPage() {
@@ -54,9 +57,20 @@ export default function AssigneesPage() {
   const { toast } = useToast();
   const { start, complete } = useLoadingBar();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const handleAssigneeUpdated = (updatedAssignee: Assignee) => {
-    // React Query will handle the update, just need to close the dialog
+  const getAssigneeInitials = (name: string | undefined) => {
+    if (!name) return '??';
+    const names = name.trim().split(/\s+/);
+    if (names.length === 1) return names[0].substring(0, 2).toUpperCase();
+    return (names[0][0] + (names[names.length - 1][0] || '')).toUpperCase();
+  };
+
+  const handleAssigneeUpdated = (_updatedAssignee: Assignee) => {
+    if (currentUser?.id) {
+      clearCache(`assignees_${currentUser.id}`);
+      queryClient.invalidateQueries({ queryKey: ['assignees', currentUser.id] });
+    }
     setEditingAssignee(null);
   };
 
@@ -65,7 +79,10 @@ export default function AssigneesPage() {
     start();
     try {
       await deleteAssigneeApi(currentUser.id, deletingAssignee.id);
-      // React Query will handle the refetch
+      clearCache(`assignees_${currentUser.id}`);
+      clearCache(`tasks_${currentUser.id}`);
+      queryClient.invalidateQueries({ queryKey: ['assignees', currentUser.id] });
+      queryClient.invalidateQueries({ queryKey: ['tasks', currentUser.id] });
       toast({ title: 'Assignee Deleted', description: `${deletingAssignee.name} has been removed.` });
     } catch (error) {
       toast({
@@ -126,14 +143,27 @@ export default function AssigneesPage() {
           <Table>
             <TableHeader className="bg-primary">
               <TableRow className="hover:bg-primary border-primary">
+                <TableHead className="w-20 text-primary-foreground">SR No#</TableHead>
+                <TableHead className="w-24 text-primary-foreground">Profile Img</TableHead>
                 <TableHead className="text-primary-foreground">Name</TableHead>
                 <TableHead className="text-primary-foreground">Designation</TableHead>
                 <TableHead className="text-right text-primary-foreground">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredAssignees.map(assigneeItem => ( 
+              {filteredAssignees.map((assigneeItem, index) => ( 
                 <TableRow key={assigneeItem.id} className="bg-transparent hover:bg-muted/50">
+                  <TableCell className="font-medium text-muted-foreground">{index + 1}</TableCell>
+                  <TableCell>
+                    <Avatar className="h-10 w-10 border border-border">
+                      {assigneeItem.profileImageUrl && (
+                        <AvatarImage src={assigneeItem.profileImageUrl} alt={assigneeItem.name} className="object-cover" />
+                      )}
+                      <AvatarFallback className="text-xs font-semibold">
+                        {getAssigneeInitials(assigneeItem.name)}
+                      </AvatarFallback>
+                    </Avatar>
+                  </TableCell>
                   <TableCell className="font-medium">{assigneeItem.name}</TableCell>
                   <TableCell>{assigneeItem.designation || 'N/A'}</TableCell>
                   <TableCell className="text-right">

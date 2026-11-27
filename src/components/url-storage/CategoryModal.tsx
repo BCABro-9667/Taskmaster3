@@ -19,7 +19,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { Loader2 } from 'lucide-react';
 import { getCurrentUser } from '@/lib/client-auth';
 
 const categoryFormSchema = z.object({
@@ -37,10 +36,9 @@ interface CategoryModalProps {
 export function CategoryModal({ isOpen, onOpenChange, categoryToEdit }: CategoryModalProps) {
   const { toast } = useToast();
   const currentUser = getCurrentUser();
-  const { mutate: createCategory, isPending: isCreating } = useCreateUrlCategory(currentUser?.id);
-  const { mutate: updateCategory, isPending: isUpdating } = useUpdateUrlCategory(currentUser?.id);
+  const { mutate: createCategory } = useCreateUrlCategory(currentUser?.id);
+  const { mutate: updateCategory } = useUpdateUrlCategory(currentUser?.id);
 
-  const isPending = isCreating || isUpdating;
   const isEditing = !!categoryToEdit;
 
   const form = useForm<CategoryFormValues>({
@@ -65,20 +63,16 @@ export function CategoryModal({ isOpen, onOpenChange, categoryToEdit }: Category
     }
     if (isEditing) {
       updateCategory({ id: categoryToEdit.id, name: data.name }, {
-        onSuccess: () => {
-          toast({ variant: 'success', title: 'Category Updated' });
-          onOpenChange(false);
-        },
         onError: (err) => toast({ variant: 'destructive', title: 'Error', description: err.message }),
       });
+      toast({ variant: 'success', title: 'Category Updated' });
+      onOpenChange(false);
     } else {
       createCategory({ name: data.name }, {
-        onSuccess: () => {
-          toast({ variant: 'success', title: 'Category Created' });
-          onOpenChange(false);
-        },
         onError: (err) => toast({ variant: 'destructive', title: 'Error', description: err.message }),
       });
+      toast({ variant: 'success', title: 'Category Created' });
+      onOpenChange(false);
     }
   };
 
@@ -107,11 +101,10 @@ export function CategoryModal({ isOpen, onOpenChange, categoryToEdit }: Category
               )}
             />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              <Button type="submit">
                 {isEditing ? 'Save Changes' : 'Create Category'}
               </Button>
             </DialogFooter>

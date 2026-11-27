@@ -36,7 +36,7 @@ export default function AppLayout({
       const user = getCurrentUser();
       setCurrentUser(user);
       if (!user) {
-        router.replace('/login');
+        router.replace('/');
       }
     };
     window.addEventListener('storage', handleStorageChange);

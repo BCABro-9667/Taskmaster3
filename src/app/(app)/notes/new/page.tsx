@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { QuillEditor } from '@/components/notes/QuillEditor';
 import { Loader2, ArrowLeft, Save } from 'lucide-react';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -43,7 +43,7 @@ export default function NewNotePage() {
     }
   }, [router]);
 
-  const { mutate: createNote, isPending: isCreating } = useCreateNote(currentUser?.id);
+  const { mutate: createNote } = useCreateNote(currentUser?.id);
 
   const form = useForm<NoteFormValues>({
     resolver: zodResolver(noteFormSchema),
@@ -68,7 +68,6 @@ export default function NewNotePage() {
   }, [form]);
 
   // Save to localStorage on change
-  const watchedValues = form.watch();
   useEffect(() => {
     const subscription = form.watch((value) => {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(value));
@@ -78,13 +77,7 @@ export default function NewNotePage() {
 
 
   const handleFormSubmit: SubmitHandler<NoteFormValues> = (data) => {
-    createNote(data, {
-      onSuccess: () => {
-        toast({ title: "Note Created", description: "Your new note has been saved." });
-        localStorage.removeItem(LOCAL_STORAGE_KEY); // Clear draft on success
-        form.reset({ title: '', description: '' }); // Reset form fields
-        router.push('/notes');
-      },
+    createNote({ title: data.title, description: data.description || '' }, {
       onError: (error) => {
         toast({
           variant: 'destructive',
@@ -93,6 +86,9 @@ export default function NewNotePage() {
         });
       },
     });
+    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    form.reset({ title: '', description: '' });
+    router.push('/notes');
   };
 
   if (!currentUser) {
@@ -105,9 +101,9 @@ export default function NewNotePage() {
   
   return (
     <TooltipProvider>
-    <div className="max-w-4xl mx-auto flex flex-col h-[calc(100vh-8rem)]">
+    <div className="max-w-4xl mx-auto flex flex-col min-h-[calc(100vh-8rem)]">
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(handleFormSubmit)} className="flex flex-col h-full">
+        <form onSubmit={form.handleSubmit(handleFormSubmit)} className="flex flex-col flex-grow">
           <div className="sticky top-[65px] z-10 bg-background/80 backdrop-blur-sm pt-4 pb-2">
               <div className="flex items-start gap-4 mb-4">
                 <Tooltip>
@@ -144,7 +140,7 @@ export default function NewNotePage() {
               <Separator />
           </div>
           
-          <div className="flex-grow flex flex-col min-h-[400px] mb-4">
+          <div className="flex-grow flex flex-col min-h-[360px] mb-4 mt-2 border rounded-lg bg-background/60">
             <FormField
               control={form.control}
               name="description"
@@ -166,8 +162,8 @@ export default function NewNotePage() {
           </div>
 
           <div className="sticky bottom-6 mt-auto py-4 bg-background/80 backdrop-blur-sm">
-            <Button type="submit" size="lg" disabled={isCreating} className="w-full">
-              {isCreating ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Save className="mr-2 h-5 w-5" />}
+            <Button type="submit" size="lg" className="w-full">
+              <Save className="mr-2 h-5 w-5" />
               Create Note
             </Button>
           </div>

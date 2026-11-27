@@ -2,13 +2,16 @@
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
-import type { User } from '@/types';
+import type { Assignee, Task, User } from '@/types';
 import { TaskList, PrintOnlyBlankTasks } from '@/components/tasks/TaskList';
 import { CreateTaskForm } from '@/components/tasks/CreateTaskForm';
 import { Button } from '@/components/ui/button';
-import { Loader2, PlusCircle, RefreshCw, ListTodo, CheckCircle2, Search, Printer, ArrowUpDown, Filter, Trash2, Sigma, Hourglass } from 'lucide-react';
+import { Loader2, RefreshCw, ListTodo, CheckCircle2, Search, Printer, ArrowUpDown, Filter, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AssigneeFilterCapsules } from '@/components/tasks/AssigneeFilterCapsules';
 import { getCurrentUser as clientAuthGetCurrentUser } from '@/lib/client-auth';
+import { clearCache } from '@/lib/cache-utils';
+import { filterTasksByAssigneeAndSearch, sortTasksWithPinned } from '@/lib/workspace-helpers';
 import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
@@ -47,12 +50,17 @@ import {
 } from "@/components/ui/accordion"
 
 
+const EMPTY_TASKS: Task[] = [];
+const EMPTY_ASSIGNEES: Assignee[] = [];
+
 export default function DashboardPage() {
   const currentUser: User | null = clientAuthGetCurrentUser();
   const { toast } = useToast();
 
-  const { data: tasks = [], isLoading: isLoadingTasks, isFetching: isFetchingTasks, refetch: refetchTasks } = useTasks(currentUser?.id, currentUser);
-  const { data: assignees = [], isLoading: isLoadingAssignees } = useAssignees(currentUser?.id);
+  const { data: tasksData, isLoading: isLoadingTasks, isFetching: isFetchingTasks, refetch: refetchTasks } = useTasks(currentUser?.id, currentUser);
+  const { data: assigneesData, isLoading: isLoadingAssignees } = useAssignees(currentUser?.id);
+  const tasks = tasksData ?? EMPTY_TASKS;
+  const assignees = assigneesData ?? EMPTY_ASSIGNEES;
   const { mutate: updateTask } = useUpdateTask(currentUser?.id);
   const { mutate: deleteTask } = useDeleteTask(currentUser?.id);
   const { mutate: deleteCompletedTasks } = useDeleteCompletedTasks(currentUser?.id);
@@ -99,7 +107,20 @@ export default function DashboardPage() {
 
 
   const handleDataRefresh = () => {
+    if (currentUser?.id) {
+      clearCache(`tasks_${currentUser.id}`);
+    }
     refetchTasks();
+  };
+
+  const handleTogglePin = (taskId: string, isPinned: boolean) => {
+    updateTask({ id: taskId, updates: { isPinned } }, {
+      onError: (error) => toast({
+        variant: 'destructive',
+        title: 'Error Updating Task',
+        description: `Could not ${isPinned ? 'pin' : 'unpin'} the task. ${error.message || 'Please try again.'}`
+      }),
+    });
   };
 
   const handleDeleteTask = (taskId: string) => {
@@ -135,34 +156,47 @@ export default function DashboardPage() {
     });
   };
 
-  const pendingTasks = tasks.filter(task => task.status === 'todo' || task.status === 'inprogress');
-  const completedTasks = tasks.filter(task => task.status === 'done');
+  const pendingTasks = useMemo(
+    () => tasks.filter(task => task.status === 'todo' || task.status === 'inprogress'),
+    [tasks]
+  );
+  const completedTasks = useMemo(
+    () => tasks.filter(task => task.status === 'done'),
+    [tasks]
+  );
+
+  const pendingCountsByAssignee = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassignedCount = 0;
+
+    for (const task of pendingTasks) {
+      if (task.assignedTo?.id) {
+        counts[task.assignedTo.id] = (counts[task.assignedTo.id] || 0) + 1;
+      } else {
+        unassignedCount += 1;
+      }
+    }
+
+    return { counts, unassignedCount };
+  }, [pendingTasks]);
+
+  const handleCapsuleFilterClick = (filterId: string) => {
+    if (filterId === 'all') {
+      setSelectedAssigneeIds([]);
+      return;
+    }
+
+    if (selectedAssigneeIds.length === 1 && selectedAssigneeIds[0] === filterId) {
+      setSelectedAssigneeIds([]);
+      return;
+    }
+
+    setSelectedAssigneeIds([filterId]);
+  };
 
   const filteredAndSortedTasks = useMemo(() => {
-    let filtered = pendingTasks.filter(task => 
-        task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        task.assignedTo?.name?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-
-    if (selectedAssigneeIds.length > 0) {
-      filtered = filtered.filter(task => 
-        task.assignedTo && selectedAssigneeIds.includes(task.assignedTo.id)
-      );
-    }
-
-    if (sortOption === 'createdAtDesc') {
-        return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    } 
-    
-    if (sortOption === 'assigneeNameAsc') {
-        return filtered.sort((a, b) => {
-            const nameA = a.assignedTo?.name || 'zzzz'; 
-            const nameB = b.assignedTo?.name || 'zzzz';
-            return nameA.localeCompare(nameB);
-        });
-    }
-
-    return filtered;
+    const filtered = filterTasksByAssigneeAndSearch(pendingTasks, searchTerm, selectedAssigneeIds);
+    return sortTasksWithPinned(filtered, sortOption);
   }, [pendingTasks, searchTerm, sortOption, selectedAssigneeIds]);
 
   const handlePrint = () => {
@@ -191,12 +225,21 @@ export default function DashboardPage() {
   return (
     <TooltipProvider>
       <div className="space-y-8">
-        <div className="no-print">
+        <div className="no-print space-y-4">
           {currentUser?.id && <CreateTaskForm 
             currentUserId={currentUser.id} 
             lastSelectedAssigneeId={lastSelectedAssigneeId}
             onAssigneeChange={handleAssigneeChange}
           />}
+
+          <AssigneeFilterCapsules
+            assignees={assignees}
+            selectedAssigneeIds={selectedAssigneeIds}
+            totalPendingCount={pendingTasks.length}
+            countsByAssignee={pendingCountsByAssignee.counts}
+            unassignedCount={pendingCountsByAssignee.unassignedCount}
+            onSelectFilter={handleCapsuleFilterClick}
+          />
         </div>
 
         <div className="space-y-8">
@@ -206,10 +249,10 @@ export default function DashboardPage() {
                 <ListTodo className="mr-3 h-6 w-6 text-primary" />
                 <h2 className="text-2xl font-semibold font-headline">Pending Tasks ({filteredAndSortedTasks.length})</h2>
               </div>
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" onClick={handleDataRefresh} disabled={isFetchingTasks} aria-label="Refresh tasks">
+                    <Button variant="outline" size="icon" className="shrink-0" onClick={handleDataRefresh} disabled={isFetchingTasks} aria-label="Refresh tasks">
                       <RefreshCw className={`h-4 w-4 ${isFetchingTasks ? 'animate-spin' : ''}`} />
                     </Button>
                   </TooltipTrigger>
@@ -217,7 +260,7 @@ export default function DashboardPage() {
                     <p>Refresh</p>
                   </TooltipContent>
                 </Tooltip>
-                <div className="relative flex-grow sm:flex-grow-0">
+                <div className="relative flex-1 min-w-[120px] sm:flex-grow-0">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                     <Input
                       type="search"
@@ -308,6 +351,7 @@ export default function DashboardPage() {
                   onUpdateTask={handleDataRefresh}
                   onMarkTaskAsComplete={handleMarkTaskAsComplete}
                   onMarkTaskAsPending={handleMarkTaskAsPending}
+                  onTogglePin={handleTogglePin}
                   emptyStateMessage={searchTerm ? 'No tasks match your search.' : 'No pending tasks. Way to go!'}
                 />
                 <PrintOnlyBlankTasks count={Math.max(0, 40 - filteredAndSortedTasks.length)} />

@@ -27,6 +27,7 @@ export interface Task {
   assignedTo?: Assignee; // Changed from string | Assignee
   deadline: string; // ISO date string (YYYY-MM-DD)
   status: TaskStatus;
+  isPinned?: boolean;
   createdAt: string; // ISO date string
   updatedAt: string; // ISO date string
   createdBy: string; // Added createdBy

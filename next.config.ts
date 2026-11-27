@@ -2,6 +2,7 @@ import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
   /* config options here */
+  output: 'standalone',
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -39,23 +40,25 @@ const nextConfig: NextConfig = {
       '@tanstack/react-query-devtools'
     ]
   },
-  // Enable webpack optimizations
+  // Enable webpack optimizations (production only)
   webpack: (config, { dev, isServer }) => {
-    // Enable tree shaking
-    config.optimization.usedExports = true;
-    
-    // Split chunks for better caching
-    if (!isServer) {
-      config.optimization.splitChunks = {
-        chunks: 'all',
-        cacheGroups: {
-          vendor: {
-            test: /[\\/]node_modules[\\/]/,
-            name: 'vendors',
-            chunks: 'all',
+    if (!dev) {
+      // Enable tree shaking
+      config.optimization.usedExports = true;
+      
+      // Split chunks for better caching
+      if (!isServer) {
+        config.optimization.splitChunks = {
+          chunks: 'all',
+          cacheGroups: {
+            vendor: {
+              test: /[\\/]node_modules[\\/]/,
+              name: 'vendors',
+              chunks: 'all',
+            },
           },
-        },
-      };
+        };
+      }
     }
     
     return config;

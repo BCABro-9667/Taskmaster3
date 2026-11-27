@@ -61,8 +61,7 @@ export function Navbar() {
   const handleLogout = () => {
     clearCurrentUser();
     toast({ title: 'Logged Out', description: 'You have been successfully logged out.' });
-    router.push('/');
-    router.refresh();
+    router.replace('/');
   };
 
   const getUserInitials = (name: string | undefined) => {
@@ -74,19 +73,19 @@ export function Navbar() {
 
   const navLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/assignees", label: "Assignees", icon: Users },
     { href: "/url-storage", label: "URL Storage", icon: LinkIcon },
     { href: "/notes", label: "Notes", icon: StickyNote },
   ];
 
   const profileDropdownLinks = [
+    { href: "/assignees", label: "Assignees", icon: Users },
     { href: "/profile", label: "Profile", icon: ProfileIcon },
     { href: "/task-progress", label: "Progress", icon: TrendingUp },
   ];
 
   return (
     <nav className="bg-card/50 border-b border-border/40 shadow-sm sticky top-0 z-50 navbar-component backdrop-blur-sm">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-[5%]">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-2">
             <Link href="/dashboard" className="flex items-center gap-2 text-xl font-semibold text-primary">
@@ -206,7 +205,7 @@ export function Navbar() {
                 <div className="hidden sm:block">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" className="relative h-10 w-10 rounded-full border-2 border-[#4D66D6] p-0">
+                      <Button variant="ghost" aria-label="Open profile menu" className="relative h-10 w-10 rounded-full border-2 border-[#4D66D6] p-0">
                         <Avatar className="h-9 w-9">
                           {currentUser.profileImageUrl && <AvatarImage src={currentUser.profileImageUrl} alt={currentUser.name || ''} className="object-cover" />}
                           <AvatarFallback>{getUserInitials(currentUser.name)}</AvatarFallback>

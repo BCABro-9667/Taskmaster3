@@ -13,6 +13,7 @@ interface TaskListProps {
   onUpdateTask: () => void;
   onMarkTaskAsComplete: (taskId: string) => void;
   onMarkTaskAsPending: (taskId: string) => void;
+  onTogglePin?: (taskId: string, isPinned: boolean) => void;
   emptyStateMessage?: string;
   emptyStateTitle?: string;
 }
@@ -38,6 +39,7 @@ export function TaskList({
   onUpdateTask,
   onMarkTaskAsComplete,
   onMarkTaskAsPending,
+  onTogglePin,
   emptyStateMessage = "Looks like your task list is empty. Click \"Add New Task\" to get started.",
   emptyStateTitle = "No Tasks Yet!" 
 }: TaskListProps) {
@@ -63,6 +65,7 @@ export function TaskList({
           onUpdateTask={onUpdateTask}
           onMarkTaskAsComplete={onMarkTaskAsComplete}
           onMarkTaskAsPending={onMarkTaskAsPending}
+          onTogglePin={onTogglePin}
         />
       ))}
     </div>

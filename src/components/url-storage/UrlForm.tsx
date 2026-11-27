@@ -47,10 +47,8 @@ export function UrlForm({ categories, urlToEdit, onFinished }: UrlFormProps) {
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isShortening, setIsShortening] = useState(false);
 
-  const { mutate: createUrl, isPending: isCreating } = useCreateUrl(currentUser?.id);
-  const { mutate: updateUrl, isPending: isUpdating } = useUpdateUrl(currentUser?.id);
-
-  const isPending = isCreating || isUpdating;
+  const { mutate: createUrl } = useCreateUrl(currentUser?.id);
+  const { mutate: updateUrl } = useUpdateUrl(currentUser?.id);
 
   const form = useForm<UrlFormValues>({
     resolver: zodResolver(urlFormSchema),
@@ -108,20 +106,15 @@ export function UrlForm({ categories, urlToEdit, onFinished }: UrlFormProps) {
     }
     if (urlToEdit) {
       updateUrl({ id: urlToEdit.id, updates: data }, {
-        onSuccess: () => {
-          toast({ variant: 'success', title: 'URL Updated' });
-          onFinished?.();
-        },
         onError: (err) => toast({ variant: 'destructive', title: 'Error', description: err.message }),
       });
+      toast({ variant: 'success', title: 'URL Updated' });
+      onFinished?.();
     } else {
       createUrl(data, {
-        onSuccess: () => {
-          toast({ variant: 'success', title: 'URL Saved' });
-          form.reset({ title: '', url: '', categoryId: data.categoryId });
-        },
         onError: (err) => toast({ variant: 'destructive', title: 'Error', description: err.message }),
       });
+      form.reset({ title: '', url: '', categoryId: data.categoryId });
     }
   };
 
@@ -203,8 +196,8 @@ export function UrlForm({ categories, urlToEdit, onFinished }: UrlFormProps) {
                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={shortenUrl} disabled={isShortening}>
                   {isShortening ? <Loader2 className="animate-spin" /> : <Link2 />}
                </Button>
-               <Button type="submit" size="icon" className="h-9 w-9 rounded-full" disabled={isPending}>
-                 {isPending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+               <Button type="submit" size="icon" aria-label="Save URL" className="h-9 w-9 rounded-full">
+                 <ArrowUp />
                </Button>
             </div>
           </div>

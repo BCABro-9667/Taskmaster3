@@ -5,9 +5,10 @@ import type { Task, Assignee } from '@/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { TaskStatusBadge } from './TaskStatusBadge';
-import { CalendarDays, Edit3, Trash2, UserCircle, MoreVertical, Circle, CheckCircle2, StickyNote } from 'lucide-react';
+import { CalendarDays, Edit3, Trash2, UserCircle, MoreVertical, Circle, CheckCircle2, StickyNote, Pin, PinOff } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
+import { updateTask as updateTaskApi } from '@/lib/tasks';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,10 +48,11 @@ interface TaskItemProps {
   onUpdateTask: () => void;
   onMarkTaskAsComplete: (taskId: string) => void;
   onMarkTaskAsPending: (taskId: string) => void;
+  onTogglePin?: (taskId: string, isPinned: boolean) => void;
   currentUserId: string;
 }
 
-export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, onMarkTaskAsComplete, onMarkTaskAsPending, currentUserId }: TaskItemProps) {
+export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, onMarkTaskAsComplete, onMarkTaskAsPending, onTogglePin, currentUserId }: TaskItemProps) {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isEditNoteDialogOpen, setIsEditNoteDialogOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -67,6 +69,16 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
     onUpdateTask(); 
     setIsEditNoteDialogOpen(false);
   }
+
+  const handleTogglePinClick = async () => {
+    const nextPinned = !task.isPinned;
+    if (onTogglePin) {
+      onTogglePin(task.id, nextPinned);
+    } else {
+      await updateTaskApi(currentUserId, task.id, { isPinned: nextPinned });
+      onUpdateTask();
+    }
+  };
 
   const handleCircleClick = async (e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent card from toggling expand/collapse
@@ -102,6 +114,7 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
       <Card 
         className={cn(
           "w-full shadow-sm hover:shadow-md transition-all duration-200 ease-in-out rounded-lg screen-view bg-card/60 group",
+          task.isPinned && "border-2 border-primary ring-1 ring-primary/25",
           isMobile ? 'cursor-pointer' : ''
         )}
         onClick={handleCardClick}
@@ -141,7 +154,12 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
             </TooltipProvider>
 
             <div className="flex-grow min-w-0">
-              <p className={cn("font-medium text-card-foreground break-words", task.status === 'done' && 'line-through')} title={task.title}>{task.title}</p>
+              <p className={cn("font-medium text-card-foreground break-words", task.status === 'done' && 'line-through')} title={task.title}>
+                {task.isPinned && (
+                  <Pin className="inline-block h-3.5 w-3.5 text-primary mr-1.5 -mt-0.5 fill-primary/20" />
+                )}
+                {task.title}
+              </p>
               {task.description && !isMobile && (
                 <p className={cn("text-xs sm:text-sm text-muted-foreground mt-1 break-words whitespace-pre-wrap", task.status === 'done' && 'line-through')}>
                   {task.description}
@@ -225,11 +243,19 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
               <div className={cn("ml-auto flex-shrink-0", mobileDetailsVisible ? "self-end" : "self-start")}>
                  <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <Button variant="ghost" size="icon" aria-label={`Task options for ${task.title}`} className="h-8 w-8 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <MoreVertical className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                    <DropdownMenuItem onSelect={handleTogglePinClick} disabled={!canModifyTask}>
+                      {task.isPinned ? (
+                        <PinOff className="mr-2 h-4 w-4 text-primary" />
+                      ) : (
+                        <Pin className="mr-2 h-4 w-4 text-primary" />
+                      )}
+                      <span>{task.isPinned ? 'Unpin Task' : 'Pin Task'}</span>
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setIsEditNoteDialogOpen(true)} disabled={!canEditOrAddNote}>
                       <StickyNote className="mr-2 h-4 w-4" />
                       <span>{task.description ? 'Edit Note' : 'Add Note'}</span>

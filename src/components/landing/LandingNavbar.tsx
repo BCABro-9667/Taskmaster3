@@ -12,16 +12,22 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { useState } from 'react';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import { useEffect, useState } from 'react';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { RegisterForm } from '@/components/auth/RegisterForm';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import logo from '@/components/shared/logo.png';
+import mockupImg from './1.png';
 
 const navLinks = [
   { href: '#hero', label: 'Home' },
@@ -32,21 +38,35 @@ const navLinks = [
 
 export function LandingNavbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
-  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [activeAuthTab, setActiveAuthTab] = useState<'login' | 'register'>('login');
   const router = useRouter();
 
+  useEffect(() => {
+    const handleOpenAuthModal = (event: Event) => {
+      const customEvent = event as CustomEvent<{ tab?: 'login' | 'register' }>;
+      setActiveAuthTab(customEvent.detail?.tab === 'register' ? 'register' : 'login');
+      setIsAuthModalOpen(true);
+    };
+    window.addEventListener('open-auth-modal', handleOpenAuthModal);
+    return () => window.removeEventListener('open-auth-modal', handleOpenAuthModal);
+  }, []);
+
+  const openAuthModal = (tab: 'login' | 'register') => {
+    setActiveAuthTab(tab);
+    setIsAuthModalOpen(true);
+  };
+
   const handleAuthSuccess = () => {
-    setIsLoginModalOpen(false);
-    setIsRegisterModalOpen(false);
-    router.push('/dashboard'); // Redirect to dashboard after successful auth
-    router.refresh(); // Refresh to update navbar state if necessary
+    setIsAuthModalOpen(false);
+    router.push('/dashboard');
+    router.refresh();
   };
 
   return (
     <>
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-16 max-w-screen-2xl items-center justify-between">
+        <div className="flex h-16 w-full px-[5%] items-center justify-between">
           <Link href="/" className="flex items-center gap-2 text-xl font-semibold text-primary">
             <Image src={logo} alt="TaskMaster Logo" width={28} height={28} />
             <span className="font-headline">TaskMaster</span>
@@ -67,8 +87,8 @@ export function LandingNavbar() {
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <div className="hidden md:flex items-center gap-2">
-              <Button variant="outline" onClick={() => setIsLoginModalOpen(true)} className="rounded-full">Login</Button>
-              <Button onClick={() => setIsRegisterModalOpen(true)} className="rounded-full btn-landing-gradient">Sign Up</Button>
+              <Button variant="outline" onClick={() => openAuthModal('login')} className="rounded-full">Login</Button>
+              <Button onClick={() => openAuthModal('register')} className="rounded-full btn-landing-gradient">Sign Up</Button>
             </div>
             <div className="md:hidden">
               <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
@@ -97,8 +117,8 @@ export function LandingNavbar() {
                       ))}
                     </nav>
                     <div className="mt-auto flex flex-col gap-2">
-                      <Button variant="outline" className="w-full rounded-full" onClick={() => { setIsMobileMenuOpen(false); setIsLoginModalOpen(true); }}>Login</Button>
-                      <Button className="w-full rounded-full btn-landing-gradient" onClick={() => { setIsMobileMenuOpen(false); setIsRegisterModalOpen(true); }}>Sign Up</Button>
+                      <Button variant="outline" className="w-full rounded-full" onClick={() => { setIsMobileMenuOpen(false); openAuthModal('login'); }}>Login</Button>
+                      <Button className="w-full rounded-full btn-landing-gradient" onClick={() => { setIsMobileMenuOpen(false); openAuthModal('register'); }}>Sign Up</Button>
                     </div>
                   </div>
                 </SheetContent>
@@ -108,29 +128,75 @@ export function LandingNavbar() {
         </div>
       </header>
 
-      {/* Login Modal */}
-      <Dialog open={isLoginModalOpen} onOpenChange={setIsLoginModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-2xl font-headline text-center">Welcome Back</DialogTitle>
-            <DialogDescription className="text-center">
-              Log in to TaskMaster to manage your tasks.
-            </DialogDescription>
-          </DialogHeader>
-          <LoginForm onSuccess={handleAuthSuccess} />
-        </DialogContent>
-      </Dialog>
+      {/* Unified Borderless Auth Modal (60% width on desktop with mockup, form-only on mobile) */}
+      <Dialog open={isAuthModalOpen} onOpenChange={setIsAuthModalOpen}>
+        <DialogContent className="w-[92vw] sm:w-[92vw] md:w-[60vw] max-w-[92vw] md:max-w-[60vw] p-0 border-0 outline-none ring-0 focus:outline-none focus-visible:outline-none overflow-hidden gap-0 rounded-2xl shadow-2xl bg-background">
+          <DialogTitle className="sr-only">
+            {activeAuthTab === 'login' ? 'Log in to TaskMaster' : 'Create a TaskMaster account'}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Switch between login and registration tabs to access your workspace.
+          </DialogDescription>
 
-      {/* Register Modal */}
-      <Dialog open={isRegisterModalOpen} onOpenChange={setIsRegisterModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-2xl font-headline text-center">Create Account</DialogTitle>
-            <DialogDescription className="text-center">
-              Join TaskMaster and start organizing your work.
-            </DialogDescription>
-          </DialogHeader>
-          <RegisterForm onSuccess={handleAuthSuccess} />
+          <div className="grid grid-cols-1 md:grid-cols-2 min-h-[480px]">
+            {/* Left Side: App Mockup (desktop only) */}
+            <div className="hidden md:flex flex-col justify-between bg-gradient-to-br from-primary/15 via-primary/5 to-accent/15 p-8 relative overflow-hidden">
+              <div className="space-y-3 z-10">
+                <div className="flex items-center gap-2 text-primary font-semibold">
+                  <Image src={logo} alt="TaskMaster Logo" width={28} height={28} />
+                  <span className="font-headline text-xl">TaskMaster</span>
+                </div>
+                <h3 className="text-2xl font-bold font-headline leading-tight text-foreground">
+                  Organize tasks, notes, and links in one workspace.
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  Pin priorities, collaborate with assignees, and stay ahead of every deadline.
+                </p>
+              </div>
+              <div className="relative mt-6 rounded-xl overflow-hidden shadow-lg bg-white/95 dark:bg-slate-900/90 p-3">
+                <Image
+                  src={mockupImg}
+                  alt="TaskMaster Workspace Preview"
+                  className="w-full h-56 object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            </div>
+
+            {/* Right Side: Tabbed Login & Register Forms */}
+            <div className="p-6 pt-12 sm:p-8 sm:pt-10 flex flex-col justify-center bg-background">
+              <Tabs
+                value={activeAuthTab}
+                onValueChange={(value) => setActiveAuthTab(value as 'login' | 'register')}
+                className="w-full"
+              >
+                <TabsList className="grid w-full grid-cols-2 mb-6">
+                  <TabsTrigger value="login">Login</TabsTrigger>
+                  <TabsTrigger value="register">Register</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="login" className="mt-0 space-y-2">
+                  <div className="mb-2">
+                    <h2 className="text-2xl font-bold font-headline">Welcome Back</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Log in to TaskMaster to manage your tasks.
+                    </p>
+                  </div>
+                  <LoginForm onSuccess={handleAuthSuccess} />
+                </TabsContent>
+
+                <TabsContent value="register" className="mt-0 space-y-2">
+                  <div className="mb-2">
+                    <h2 className="text-2xl font-bold font-headline">Create Account</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Join TaskMaster and start organizing your work.
+                    </p>
+                  </div>
+                  <RegisterForm onSuccess={handleAuthSuccess} />
+                </TabsContent>
+              </Tabs>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </>

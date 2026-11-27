@@ -2,7 +2,15 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getNotes as getNotesFromDb, createNote as createNoteInDb, updateNote as updateNoteInDb, deleteNote as deleteNoteInDb } from '@/lib/notes';
-import { getCache, setCache } from '@/lib/cache-utils';
+import { getCache, getCacheTimestamp, setCache } from '@/lib/cache-utils';
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeBackgroundWithPending,
+  prependOptimisticItem,
+  reconcileOptimisticItem,
+  removeOptimisticItem,
+} from '@/lib/workspace-helpers';
 import type { Note } from '@/types';
 
 // --- Query Keys ---
@@ -15,30 +23,25 @@ const noteKeys = {
 
 export function useNotes(userId: string | null | undefined) {
   const queryKey = noteKeys.list(userId!);
-  
+  const queryClient = useQueryClient();
+  const cacheKey = `notes_${userId}`;
+
   const queryFn = async () => {
-    // Try to get from cache first
-    const cachedData = getCache<Note[]>(`notes_${userId}`);
-    if (cachedData) {
-      console.log('Notes loaded from cache');
-      return cachedData;
-    }
-    
-    // Fetch from database if not in cache
     const data = await getNotesFromDb(userId!);
-    
-    // Cache the result with a longer expiration for offline access
-    setCache(`notes_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
-    
-    return data;
+    const currentCached = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? undefined;
+    const merged = mergeBackgroundWithPending(data, currentCached);
+    setCache(cacheKey, merged);
+    return merged;
   };
 
   return useQuery({
     queryKey,
     queryFn,
     enabled: !!userId,
+    initialData: () => (userId ? getCache<Note[]>(cacheKey) ?? undefined : undefined),
+    initialDataUpdatedAt: () => (userId ? getCacheTimestamp(cacheKey) : undefined),
     staleTime: 1000 * 60 * 5, // 5 minutes
-    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
+    gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -47,34 +50,48 @@ type CreateNotePayload = Parameters<typeof createNoteInDb>[1];
 export function useCreateNote(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = noteKeys.list(userId!);
-
-  const mutationFn = createNoteInDb;
+  const cacheKey = `notes_${userId}`;
 
   return useMutation({
     mutationFn: (newNoteData: CreateNotePayload) => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId, newNoteData);
+      return createNoteInDb(userId, newNoteData);
     },
-    onMutate: async (newNoteData) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousNotes = queryClient.getQueryData<Note[]>(queryKey);
-      
-      // Note: We're not creating an optimistic note here because of the complex type structure
-      // The actual note will be fetched after creation
-      return { previousNotes };
+    onMutate: (newNoteData) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousNotes = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? [];
+      const tempId = createOptimisticId('note');
+      const nowIso = new Date().toISOString();
+
+      const optimisticNote: Note = {
+        id: tempId,
+        title: newNoteData.title,
+        description: newNoteData.description || '',
+        isLocked: false,
+        createdBy: userId || '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const nextNotes = prependOptimisticItem(previousNotes, optimisticNote);
+      queryClient.setQueryData<Note[]>(queryKey, nextNotes);
+      if (userId) setCache(cacheKey, nextNotes);
+
+      return { tempId };
     },
     onError: (_err, _newNote, context) => {
-      queryClient.setQueryData(queryKey, context?.previousNotes);
+      if (!context?.tempId) return;
+      const updated = removeOptimisticItem(queryClient.getQueryData<Note[]>(queryKey), context.tempId);
+      queryClient.setQueryData<Note[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
     },
-    onSuccess: (newNote) => {
-      // Update cache with new note
-      const cachedNotes = getCache<Note[]>(`notes_${userId}`);
-      if (cachedNotes) {
-        setCache(`notes_${userId}`, [newNote, ...cachedNotes], 24 * 60 * 60 * 1000); // 24 hours
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
+    onSuccess: (newNote, _vars, context) => {
+      const current = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? [];
+      const updated = context?.tempId
+        ? reconcileOptimisticItem(current, context.tempId, newNote)
+        : prependOptimisticItem(current, newNote);
+      queryClient.setQueryData<Note[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
     },
   });
 }
@@ -84,51 +101,36 @@ type UpdateNotePayload = { id: string; updates: Parameters<typeof updateNoteInDb
 export function useUpdateNote(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = noteKeys.list(userId!);
-  
-  const mutationFn = updateNoteInDb;
+  const cacheKey = `notes_${userId}`;
 
   return useMutation({
-    mutationFn: ({ id, updates }: UpdateNotePayload) => {
+    mutationFn: async ({ id, updates }: UpdateNotePayload) => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId, id, updates);
+      if (isOptimisticId(id)) return null;
+      return updateNoteInDb(userId, id, updates);
     },
-    onMutate: async ({ id, updates }) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousNotes = queryClient.getQueryData<Note[]>(queryKey);
-      queryClient.setQueryData<Note[]>(queryKey, (old = []) =>
-        old.map(note => {
-          if (note.id === id) {
-            // Create a new note object with the updates
-            const updatedNote = { ...note };
-            
-            // Apply updates
-            Object.keys(updates).forEach(key => {
-              const typedKey = key as keyof Note;
-              (updatedNote as any)[typedKey] = (updates as any)[typedKey];
-            });
-            
-            return updatedNote;
-          }
-          return note;
-        })
+    onMutate: ({ id, updates }) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousNotes = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? [];
+      const nextNotes = previousNotes.map((note) =>
+        note.id === id ? { ...note, ...updates, updatedAt: new Date().toISOString() } : note
       );
+      queryClient.setQueryData<Note[]>(queryKey, nextNotes);
+      if (userId) setCache(cacheKey, nextNotes);
       return { previousNotes };
     },
     onError: (_err, _variables, context) => {
-      queryClient.setQueryData(queryKey, context?.previousNotes);
-    },
-    onSuccess: (updatedNote) => {
-      // Update cache with updated note
-      const cachedNotes = getCache<Note[]>(`notes_${userId}`);
-      if (cachedNotes) {
-        const updatedNotes = cachedNotes.map(note => 
-          note.id === updatedNote?.id ? updatedNote : note
-        );
-        setCache(`notes_${userId}`, updatedNotes, 24 * 60 * 60 * 1000); // 24 hours
+      if (context?.previousNotes) {
+        queryClient.setQueryData(queryKey, context.previousNotes);
+        if (userId) setCache(cacheKey, context.previousNotes);
       }
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
+    onSuccess: (updatedNote) => {
+      if (!updatedNote) return;
+      const current = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? [];
+      const updatedNotes = current.map((note) => (note.id === updatedNote.id ? updatedNote : note));
+      queryClient.setQueryData<Note[]>(queryKey, updatedNotes);
+      if (userId) setCache(cacheKey, updatedNotes);
     },
   });
 }
@@ -136,35 +138,27 @@ export function useUpdateNote(userId: string | null | undefined) {
 export function useDeleteNote(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = noteKeys.list(userId!);
-
-  const mutationFn = deleteNoteInDb;
+  const cacheKey = `notes_${userId}`;
 
   return useMutation({
-    mutationFn: (noteId: string) => {
+    mutationFn: async (noteId: string) => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId, noteId);
+      if (isOptimisticId(noteId)) return true;
+      return deleteNoteInDb(userId, noteId);
     },
-    onMutate: async (noteId) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousNotes = queryClient.getQueryData<Note[]>(queryKey);
-      queryClient.setQueryData<Note[]>(queryKey, (old = []) =>
-        old.filter(note => note.id !== noteId)
-      );
+    onMutate: (noteId) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousNotes = queryClient.getQueryData<Note[]>(queryKey) ?? getCache<Note[]>(cacheKey) ?? [];
+      const nextNotes = previousNotes.filter((note) => note.id !== noteId);
+      queryClient.setQueryData<Note[]>(queryKey, nextNotes);
+      if (userId) setCache(cacheKey, nextNotes);
       return { previousNotes };
     },
     onError: (_err, _noteId, context) => {
-      queryClient.setQueryData(queryKey, context?.previousNotes);
-    },
-    onSuccess: (_, noteId) => {
-      // Update cache by removing deleted note
-      const cachedNotes = getCache<Note[]>(`notes_${userId}`);
-      if (cachedNotes) {
-        const updatedNotes = cachedNotes.filter(note => note.id !== noteId);
-        setCache(`notes_${userId}`, updatedNotes, 24 * 60 * 60 * 1000); // 24 hours
+      if (context?.previousNotes) {
+        queryClient.setQueryData(queryKey, context.previousNotes);
+        if (userId) setCache(cacheKey, context.previousNotes);
       }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
     },
   });
 }

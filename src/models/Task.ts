@@ -14,6 +14,7 @@ const TaskSchema = new Schema<ITaskDocument>({
   assignedTo: { type: Schema.Types.ObjectId, ref: 'Assignee', required: false },
   deadline: { type: String, required: true }, 
   status: { type: String, enum: ['todo', 'inprogress', 'done', 'archived'], default: 'todo' },
+  isPinned: { type: Boolean, default: false },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true }, // Added createdBy field
 }, {
   timestamps: true,

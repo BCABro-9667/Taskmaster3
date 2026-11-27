@@ -20,7 +20,6 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { FeedbackForm } from '@/components/profile/FeedbackForm';
-import { StorageManagement } from '@/components/profile/StorageManagement';
 
 
 const profileFormSchema = z.object({

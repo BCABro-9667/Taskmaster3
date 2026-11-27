@@ -16,7 +16,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { useCreateAssignee } from '@/hooks/use-tasks';
-import { Loader2 } from 'lucide-react';
 
 const assigneeFormSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }).max(50, 'Name must be 50 characters or less.'),
@@ -34,7 +33,7 @@ interface CreateAssigneeFormProps {
 
 export function CreateAssigneeForm({ onAssigneeCreated, closeDialog, currentUserId }: CreateAssigneeFormProps) {
   const { toast } = useToast();
-  const { mutate: createAssignee, isPending: isSubmitting } = useCreateAssignee(currentUserId);
+  const { mutate: createAssignee } = useCreateAssignee(currentUserId);
 
   const form = useForm<AssigneeFormValues>({
     resolver: zodResolver(assigneeFormSchema),
@@ -50,24 +49,22 @@ export function CreateAssigneeForm({ onAssigneeCreated, closeDialog, currentUser
       toast({ variant: 'destructive', title: 'Error', description: 'User not identified. Cannot create assignee.' });
       return;
     }
-    
+
     createAssignee(values, {
-        onSuccess: (newAssignee) => {
-            toast({
-                title: 'Assignee Created',
-                description: `${newAssignee.name} has been added.`,
-            });
-            onAssigneeCreated?.(newAssignee);
-            closeDialog();
-        },
-        onError: (error) => {
-             toast({
-                variant: 'destructive',
-                title: 'Failed to Create Assignee',
-                description: (error as Error).message || 'An unexpected error occurred.',
-            });
-        }
+      onSuccess: (newAssignee) => {
+        onAssigneeCreated?.(newAssignee);
+      },
+      onError: (error) => {
+        toast({
+          variant: 'destructive',
+          title: 'Failed to Create Assignee',
+          description: (error as Error).message || 'An unexpected error occurred.',
+        });
+      },
     });
+
+    form.reset({ name: '', designation: '', profileImageUrl: '' });
+    closeDialog();
   }
 
   return (
@@ -113,11 +110,10 @@ export function CreateAssigneeForm({ onAssigneeCreated, closeDialog, currentUser
           )}
         />
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={closeDialog} disabled={isSubmitting}>
+          <Button type="button" variant="outline" onClick={closeDialog}>
             Cancel
           </Button>
-          <Button type="submit" disabled={isSubmitting || !currentUserId}>
-            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          <Button type="submit" disabled={!currentUserId}>
             Create Assignee
           </Button>
         </div>

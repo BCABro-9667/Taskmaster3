@@ -38,6 +38,7 @@ import { cn } from '@/lib/utils';
 import { UnlockDialog } from '@/components/notes/UnlockDialog';
 import Link from 'next/link';
 import { Separator } from '@/components/ui/separator';
+import 'quill/dist/quill.snow.css';
 
 
 const noteFormSchema = z.object({
@@ -113,14 +114,15 @@ export default function NotesPage() {
     if (!editingNote) return;
 
     updateNote({ id: editingNote.id, updates: data }, {
-      onSuccess: () => {
-        setIsFormDialogOpen(false);
-        // Removed toast notification
-      },
       onError: (error: Error) => {
-        // Removed toast notification
+        toast({
+          variant: 'destructive',
+          title: 'Error updating note',
+          description: error.message,
+        });
       },
     });
+    setIsFormDialogOpen(false);
   };
 
   const confirmDeleteNote = async () => {
@@ -234,13 +236,11 @@ export default function NotesPage() {
           {filteredNotes.map(note => {
             const isNoteLocked = note.isLocked && !unlockedNoteIds.has(note.id);
             
-            // Strip HTML tags and truncate to 30 characters
-            const stripHtml = (html: string) => {
-              const tmp = document.createElement('div');
-              tmp.innerHTML = html;
-              return tmp.textContent || tmp.innerText || '';
-            };
-            const plainDescription = stripHtml(note.description || '');
+            const plainDescription = (note.description || '')
+              .replace(/<[^>]*>/g, ' ')
+              .replace(/&nbsp;/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
             const truncatedDescription = plainDescription.length > 30 
               ? plainDescription.substring(0, 30) + '...' 
               : plainDescription;
@@ -403,7 +403,7 @@ export default function NotesPage() {
                       <FormItem>
                         <FormLabel className="text-lg font-semibold">Content</FormLabel>
                         <FormControl>
-                          <div className="min-h-[500px]">
+                          <div className="min-h-[400px] border rounded-lg bg-background/60">
                             <QuillEditor
                               value={field.value || ''}
                               onChange={field.onChange}
@@ -469,10 +469,76 @@ export default function NotesPage() {
             
             {/* Content Area */}
             <div className="overflow-y-auto h-[calc(100vh-80px)] px-8 md:px-16 lg:px-32 py-8 relative">
-              <div 
-                className="prose prose-lg max-w-none dark:prose-invert prose-headings:font-bold prose-p:leading-relaxed prose-p:mb-4 prose-headings:mb-3 prose-headings:mt-6"
-                dangerouslySetInnerHTML={{ __html: viewingNote.description || '<p class="text-muted-foreground italic">No content</p>' }}
-              />
+              <div className="ql-snow">
+                <div
+                  className="ql-editor note-reader-content prose prose-lg max-w-none dark:prose-invert prose-headings:font-bold prose-p:leading-relaxed prose-p:mb-4 prose-headings:mb-3 prose-headings:mt-6"
+                  onClick={(e) => {
+                    const target = e.target as HTMLElement;
+                    if (target.closest('a')) return;
+                    const listItem = target.closest('li[data-list="checked"], li[data-list="unchecked"]') as HTMLLIElement | null;
+                    if (!listItem || !viewingNote) return;
+
+                    const isChecked = listItem.getAttribute('data-list') === 'checked';
+                    listItem.setAttribute('data-list', isChecked ? 'unchecked' : 'checked');
+                    const updatedHtml = e.currentTarget.innerHTML;
+                    setViewingNote({ ...viewingNote, description: updatedHtml });
+                    updateNote({ id: viewingNote.id, updates: { description: updatedHtml } });
+                  }}
+                  dangerouslySetInnerHTML={{ __html: viewingNote.description || '<p class="text-muted-foreground italic">No content</p>' }}
+                />
+              </div>
+
+              <style jsx global>{`
+                .note-reader-content {
+                  padding: 0 !important;
+                  height: auto !important;
+                  overflow-wrap: break-word;
+                  word-break: break-word;
+                }
+                .note-reader-content li[data-list="checked"],
+                .note-reader-content li[data-list="unchecked"] {
+                  cursor: pointer;
+                }
+                .note-reader-content li[data-list="checked"] > .ql-ui,
+                .note-reader-content li[data-list="unchecked"] > .ql-ui {
+                  cursor: pointer;
+                  color: hsl(var(--primary));
+                }
+                .note-reader-content li[data-list="checked"] {
+                  text-decoration: line-through;
+                  opacity: 0.65;
+                }
+                .note-reader-content img {
+                  width: 100%;
+                  max-width: 100%;
+                  height: 320px;
+                  object-fit: contain;
+                  background: hsl(var(--muted) / 0.35);
+                  border-radius: 0.5rem;
+                  margin: 0.75rem 0;
+                  display: block;
+                }
+                .note-reader-content iframe,
+                .note-reader-content video {
+                  width: 100%;
+                  max-width: 100%;
+                  height: 340px;
+                  border-radius: 0.5rem;
+                  margin: 0.75rem 0;
+                  display: block;
+                }
+                .note-reader-content a {
+                  color: hsl(var(--primary));
+                  text-decoration: underline;
+                }
+                .note-reader-content blockquote {
+                  border-left: 4px solid hsl(var(--primary));
+                  padding-left: 14px;
+                  margin: 10px 0;
+                  color: hsl(var(--muted-foreground));
+                  font-style: italic;
+                }
+              `}</style>
               
               {/* Fixed Action Buttons */}
               <div className="fixed bottom-6 right-6 flex flex-col gap-2">

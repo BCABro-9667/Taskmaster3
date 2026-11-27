@@ -10,11 +10,17 @@ import {
     createAssignee as createAssigneeInDb,
     deleteCompletedTasks as deleteCompletedTasksInDb 
 } from '@/lib/tasks';
-import { getCache, setCache } from '@/lib/cache-utils';
+import { getCache, getCacheTimestamp, setCache } from '@/lib/cache-utils';
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeBackgroundWithPending,
+  prependOptimisticItem,
+  reconcileOptimisticItem,
+  removeOptimisticItem,
+} from '@/lib/workspace-helpers';
 
 import type { Task, Assignee, User } from '@/types';
-import { useEffect } from 'react';
-import { io, type Socket } from "socket.io-client";
 
 
 // --- Query Keys ---
@@ -31,49 +37,8 @@ const assigneeKeys = {
 
 // --- Realtime Sync Hook ---
 // Disabled: Socket.IO requires a custom server in Next.js
-function useRealtimeSync(currentUser: User | null) {
-  // Disabled to prevent 404 errors
+function useRealtimeSync(_currentUser: User | null) {
   return;
-  
-  /* Original socket.io implementation disabled
-  const queryClient = useQueryClient();
-
-
-  useEffect(() => {
-    if (!currentUser) return;
-
-    let socket: Socket;
-
-    const connectSocket = async () => {
-      // This fetch call initializes the socket server on the backend
-      await fetch("/api/socket");
-
-      socket = io({ path: "/api/socket_io" });
-
-      socket.on("connect", () => {
-        console.log("Socket connected");
-        socket.emit("join_room", `user_${currentUser.id}`);
-      });
-
-      socket.on("data_changed", (source) => {
-        console.log(`Data changed event received from ${source}, invalidating queries.`);
-        queryClient.invalidateQueries();
-      });
-
-      socket.on("disconnect", () => {
-        console.log("Socket disconnected");
-      });
-    };
-
-    connectSocket();
-
-    return () => {
-      if (socket) {
-        socket.disconnect();
-      }
-    };
-  }, [currentUser, queryClient]);
-  */
 }
 
 
@@ -81,69 +46,89 @@ function useRealtimeSync(currentUser: User | null) {
 
 export function useTasks(userId: string | null | undefined, currentUser: User | null) {
   const queryKey = taskKeys.list(userId!);
+  const queryClient = useQueryClient();
+  const cacheKey = `tasks_${userId}`;
   useRealtimeSync(currentUser);
 
   const queryFn = async () => {
-    // Try to get from cache first
-    const cachedData = getCache<Task[]>(`tasks_${userId}`);
-    if (cachedData) {
-      console.log('Tasks loaded from cache');
-      return cachedData;
-    }
-    
-    // Fetch from database if not in cache
     const data = await getTasksFromDb(userId!);
-    
-    // Cache the result with a longer expiration for offline access
-    setCache(`tasks_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
-    
-    return data;
+    const currentCached = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? undefined;
+    const merged = mergeBackgroundWithPending(data, currentCached);
+    setCache(cacheKey, merged);
+    return merged;
   };
 
   return useQuery({
     queryKey,
     queryFn,
     enabled: !!userId,
+    initialData: () => (userId ? getCache<Task[]>(cacheKey) ?? undefined : undefined),
+    initialDataUpdatedAt: () => (userId ? getCacheTimestamp(cacheKey) : undefined),
     staleTime: 1000 * 60 * 5, // 5 minutes
-    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
+    gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
 type CreateTaskPayload = Parameters<typeof createTaskInDb>[1];
 
 export function useCreateTask(userId: string | null | undefined) {
-    const queryClient = useQueryClient();
-    const queryKey = taskKeys.list(userId!);
+  const queryClient = useQueryClient();
+  const queryKey = taskKeys.list(userId!);
+  const cacheKey = `tasks_${userId}`;
 
-    const mutationFn = createTaskInDb;
+  return useMutation({
+    mutationFn: (newTaskData: CreateTaskPayload) => {
+      if (!userId) throw new Error("User not authenticated");
+      return createTaskInDb(userId, newTaskData);
+    },
+    onMutate: (newTaskData) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousTasks = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const assignees =
+        queryClient.getQueryData<Assignee[]>(assigneeKeys.list(userId!)) ??
+        getCache<Assignee[]>(`assignees_${userId}`) ??
+        [];
+      const matchedAssignee = newTaskData.assignedTo
+        ? assignees.find((a) => a.id === newTaskData.assignedTo)
+        : undefined;
 
-    return useMutation({
-        mutationFn: (newTaskData: CreateTaskPayload) => {
-            if (!userId) throw new Error("User not authenticated");
-            return mutationFn(userId, newTaskData);
-        },
-        onMutate: async (newTaskData) => {
-            await queryClient.cancelQueries({ queryKey });
-            const previousTasks = queryClient.getQueryData<Task[]>(queryKey);
+      const tempId = createOptimisticId('task');
+      const nowIso = new Date().toISOString();
 
-            // Note: We're not creating an optimistic task here because of the complex type structure
-            // The actual task will be fetched after creation
-            return { previousTasks };
-        },
-        onError: (_err, _newTask, context) => {
-            queryClient.setQueryData(queryKey, context?.previousTasks);
-        },
-        onSuccess: (newTask) => {
-            // Update cache with new task
-            const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
-            if (cachedTasks) {
-              setCache(`tasks_${userId}`, [newTask, ...cachedTasks], 24 * 60 * 60 * 1000); // 24 hours
-            }
-        },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey });
-        },
-    });
+      const optimisticTask: Task = {
+        id: tempId,
+        title: newTaskData.title,
+        description: newTaskData.description || '',
+        status: newTaskData.status || 'todo',
+        deadline: newTaskData.deadline,
+        assignedTo: matchedAssignee,
+        createdBy: userId || '',
+        isPinned: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const nextTasks = prependOptimisticItem(previousTasks, optimisticTask);
+      queryClient.setQueryData<Task[]>(queryKey, nextTasks);
+      if (userId) setCache(cacheKey, nextTasks);
+
+      return { tempId };
+    },
+    onError: (_err, _newTask, context) => {
+      if (!context?.tempId) return;
+      const updated = removeOptimisticItem(queryClient.getQueryData<Task[]>(queryKey), context.tempId);
+      queryClient.setQueryData<Task[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
+    },
+    onSuccess: (newTask, _vars, context) => {
+      const current = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const updated = context?.tempId
+        ? reconcileOptimisticItem(current, context.tempId, newTask)
+        : prependOptimisticItem(current, newTask);
+      queryClient.setQueryData<Task[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
+    },
+  });
 }
 
 type UpdateTaskPayload = { id: string; updates: Parameters<typeof updateTaskInDb>[2] };
@@ -151,70 +136,65 @@ type UpdateTaskPayload = { id: string; updates: Parameters<typeof updateTaskInDb
 export function useUpdateTask(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = taskKeys.list(userId!);
-  
-  const mutationFn = updateTaskInDb;
+  const cacheKey = `tasks_${userId}`;
 
   return useMutation({
     mutationFn: async ({ id, updates }: UpdateTaskPayload) => {
       if (!userId) throw new Error("User not authenticated");
-      try {
-        const result = await mutationFn(userId, id, updates);
-        if (result === null) {
-          throw new Error("Failed to update task. Task not found or you don't have permission to update it.");
-        }
-        return result;
-      } catch (error) {
-        console.error("Error updating task:", error);
-        throw error;
+      if (isOptimisticId(id)) {
+        return null;
       }
+      const result = await updateTaskInDb(userId, id, updates);
+      if (result === null) {
+        throw new Error("Failed to update task. Task not found or you don't have permission to update it.");
+      }
+      return result;
     },
-    onMutate: async ({ id, updates }) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousTasks = queryClient.getQueryData<Task[]>(queryKey);
+    onMutate: ({ id, updates }) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousTasks = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const assignees =
+        queryClient.getQueryData<Assignee[]>(assigneeKeys.list(userId!)) ??
+        getCache<Assignee[]>(`assignees_${userId}`) ??
+        [];
 
-      // For optimistic updates, we need to handle the type conversion properly
-      queryClient.setQueryData<Task[]>(queryKey, (old = []) => 
-        old.map(task => {
-          if (task.id === id) {
-            // Create a new task object with the updates
-            const updatedTask = { ...task };
-            
-            // Apply updates, handling special cases
-            Object.keys(updates).forEach(key => {
-              const typedKey = key as keyof Task;
-              if (typedKey === 'assignedTo') {
-                // Skip assigning assignedTo in optimistic update to avoid type issues
-                // The actual update will happen on the server
-                return;
-              }
-              (updatedTask as any)[typedKey] = (updates as any)[typedKey];
-            });
-            
-            return updatedTask;
+      const nextTasks = previousTasks.map((task) => {
+        if (task.id !== id) return task;
+        const { assignedTo: nextAssigneeId, ...restUpdates } = updates;
+        let nextAssignedTo = task.assignedTo;
+        if ('assignedTo' in updates) {
+          if (!nextAssigneeId || nextAssigneeId === 'unassigned') {
+            nextAssignedTo = undefined;
+          } else {
+            nextAssignedTo = assignees.find((a) => a.id === nextAssigneeId) ?? task.assignedTo;
           }
-          return task;
-        })
-      );
+        }
+        return {
+          ...task,
+          ...restUpdates,
+          assignedTo: nextAssignedTo,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+
+      queryClient.setQueryData<Task[]>(queryKey, nextTasks);
+      if (userId) setCache(cacheKey, nextTasks);
 
       return { previousTasks };
     },
     onError: (error, _variables, context) => {
-      queryClient.setQueryData(queryKey, context?.previousTasks);
+      if (context?.previousTasks) {
+        queryClient.setQueryData(queryKey, context.previousTasks);
+        if (userId) setCache(cacheKey, context.previousTasks);
+      }
       console.error("Error in useUpdateTask:", error);
     },
     onSuccess: (updatedTask) => {
-      // Update cache with updated task
-      const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
-      if (cachedTasks) {
-        const updatedTasks = cachedTasks.map(task => 
-          task.id === updatedTask?.id ? updatedTask : task
-        );
-        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: assigneeKeys.list(userId!) });
+      if (!updatedTask) return;
+      const current = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const updatedTasks = current.map((task) => (task.id === updatedTask.id ? updatedTask : task));
+      queryClient.setQueryData<Task[]>(queryKey, updatedTasks);
+      if (userId) setCache(cacheKey, updatedTasks);
     },
   });
 }
@@ -222,38 +202,28 @@ export function useUpdateTask(userId: string | null | undefined) {
 export function useDeleteTask(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = taskKeys.list(userId!);
-  
-  const mutationFn = deleteTaskInDb;
+  const cacheKey = `tasks_${userId}`;
 
   return useMutation({
-    mutationFn: (taskId: string) => {
+    mutationFn: async (taskId: string) => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId, taskId);
+      if (isOptimisticId(taskId)) return true;
+      return deleteTaskInDb(userId, taskId);
     },
-    onMutate: async (taskId) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousTasks = queryClient.getQueryData<Task[]>(queryKey);
-      
-      queryClient.setQueryData<Task[]>(queryKey, (old = []) => 
-        old.filter(task => task.id !== taskId)
-      );
+    onMutate: (taskId) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousTasks = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const nextTasks = previousTasks.filter((task) => task.id !== taskId);
+      queryClient.setQueryData<Task[]>(queryKey, nextTasks);
+      if (userId) setCache(cacheKey, nextTasks);
 
       return { previousTasks };
     },
     onError: (_err, _taskId, context) => {
-      queryClient.setQueryData(queryKey, context?.previousTasks);
-    },
-    onSuccess: (_, taskId) => {
-      // Update cache by removing deleted task
-      const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
-      if (cachedTasks) {
-        const updatedTasks = cachedTasks.filter(task => task.id !== taskId);
-        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
+      if (context?.previousTasks) {
+        queryClient.setQueryData(queryKey, context.previousTasks);
+        if (userId) setCache(cacheKey, context.previousTasks);
       }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: assigneeKeys.list(userId!) });
     },
   });
 }
@@ -262,38 +232,27 @@ export function useDeleteTask(userId: string | null | undefined) {
 export function useDeleteCompletedTasks(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = taskKeys.list(userId!);
-
-  const mutationFn = deleteCompletedTasksInDb;
+  const cacheKey = `tasks_${userId}`;
 
   return useMutation({
     mutationFn: () => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId);
+      return deleteCompletedTasksInDb(userId);
     },
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey });
-      const previousTasks = queryClient.getQueryData<Task[]>(queryKey);
-      
-      queryClient.setQueryData<Task[]>(queryKey, (old = []) => 
-        old.filter(task => task.status !== 'done')
-      );
+    onMutate: () => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousTasks = queryClient.getQueryData<Task[]>(queryKey) ?? getCache<Task[]>(cacheKey) ?? [];
+      const nextTasks = previousTasks.filter((task) => task.status !== 'done');
+      queryClient.setQueryData<Task[]>(queryKey, nextTasks);
+      if (userId) setCache(cacheKey, nextTasks);
 
       return { previousTasks };
     },
     onError: (_err, _variables, context) => {
-      queryClient.setQueryData(queryKey, context?.previousTasks);
-    },
-    onSuccess: () => {
-      // Update cache by removing completed tasks
-      const cachedTasks = getCache<Task[]>(`tasks_${userId}`);
-      if (cachedTasks) {
-        const updatedTasks = cachedTasks.filter(task => task.status !== 'done');
-        setCache(`tasks_${userId}`, updatedTasks, 24 * 60 * 60 * 1000); // 24 hours
+      if (context?.previousTasks) {
+        queryClient.setQueryData(queryKey, context.previousTasks);
+        if (userId) setCache(cacheKey, context.previousTasks);
       }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: assigneeKeys.list(userId!) });
     },
   });
 }
@@ -303,30 +262,26 @@ export function useDeleteCompletedTasks(userId: string | null | undefined) {
 
 export function useAssignees(userId: string | null | undefined) {
   const queryKey = assigneeKeys.list(userId!);
+  const queryClient = useQueryClient();
+  const cacheKey = `assignees_${userId}`;
 
   const queryFn = async () => {
-    // Try to get from cache first
-    const cachedData = getCache<Assignee[]>(`assignees_${userId}`);
-    if (cachedData) {
-      console.log('Assignees loaded from cache');
-      return cachedData;
-    }
-    
-    // Fetch from database if not in cache
     const data = await getAssigneesFromDb(userId!);
-    
-    // Cache the result with a longer expiration for offline access
-    setCache(`assignees_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
-    
-    return data;
+    const currentCached =
+      queryClient.getQueryData<Assignee[]>(queryKey) ?? getCache<Assignee[]>(cacheKey) ?? undefined;
+    const merged = mergeBackgroundWithPending(data, currentCached);
+    setCache(cacheKey, merged);
+    return merged;
   };
 
   return useQuery({
     queryKey,
     queryFn,
     enabled: !!userId,
+    initialData: () => (userId ? getCache<Assignee[]>(cacheKey) ?? undefined : undefined),
+    initialDataUpdatedAt: () => (userId ? getCacheTimestamp(cacheKey) : undefined),
     staleTime: 1000 * 60 * 5, // 5 minutes
-    cacheTime: 1000 * 60 * 60 * 24, // 24 hours
+    gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -334,29 +289,55 @@ export function useAssignees(userId: string | null | undefined) {
 type CreateAssigneePayload = Parameters<typeof createAssigneeInDb>[1];
 
 export function useCreateAssignee(userId: string | null | undefined) {
-    const queryClient = useQueryClient();
-    const queryKey = assigneeKeys.list(userId!);
+  const queryClient = useQueryClient();
+  const queryKey = assigneeKeys.list(userId!);
+  const cacheKey = `assignees_${userId}`;
 
-    const mutationFn = createAssigneeInDb;
+  return useMutation({
+    mutationFn: (newAssigneeData: CreateAssigneePayload) => {
+      if (!userId) throw new Error("User not authenticated");
+      return createAssigneeInDb(userId, newAssigneeData);
+    },
+    onMutate: (newAssigneeData) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousAssignees =
+        queryClient.getQueryData<Assignee[]>(queryKey) ?? getCache<Assignee[]>(cacheKey) ?? [];
+      const tempId = createOptimisticId('assignee');
+      const nowIso = new Date().toISOString();
 
-    return useMutation({
-        mutationFn: (newAssigneeData: CreateAssigneePayload) => {
-            if (!userId) throw new Error("User not authenticated");
-            return mutationFn(userId, newAssigneeData);
-        },
-        onSuccess: (newAssignee) => {
-            queryClient.invalidateQueries({ queryKey });
-            
-            // Update cache with new assignee
-            const cachedAssignees = getCache<Assignee[]>(`assignees_${userId}`);
-            if (cachedAssignees) {
-              setCache(`assignees_${userId}`, [...cachedAssignees, newAssignee], 24 * 60 * 60 * 1000); // 24 hours
-            }
-            
-            return newAssignee;
-        },
-        onError: (error) => {
-            console.error("Error creating assignee:", error);
-        },
-    });
+      const optimisticAssignee: Assignee = {
+        id: tempId,
+        name: newAssigneeData.name,
+        designation: newAssigneeData.designation || '',
+        profileImageUrl: newAssigneeData.profileImageUrl || undefined,
+        createdBy: userId || '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const nextAssignees = [...previousAssignees, optimisticAssignee];
+      queryClient.setQueryData<Assignee[]>(queryKey, nextAssignees);
+      if (userId) setCache(cacheKey, nextAssignees);
+
+      return { tempId };
+    },
+    onSuccess: (newAssignee, _vars, context) => {
+      const current =
+        queryClient.getQueryData<Assignee[]>(queryKey) ?? getCache<Assignee[]>(cacheKey) ?? [];
+      const updated = context?.tempId
+        ? reconcileOptimisticItem(current, context.tempId, newAssignee)
+        : [...current, newAssignee];
+      queryClient.setQueryData<Assignee[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
+      return newAssignee;
+    },
+    onError: (error, _vars, context) => {
+      if (context?.tempId) {
+        const updated = removeOptimisticItem(queryClient.getQueryData<Assignee[]>(queryKey), context.tempId);
+        queryClient.setQueryData<Assignee[]>(queryKey, updated);
+        if (userId) setCache(cacheKey, updated);
+      }
+      console.error("Error creating assignee:", error);
+    },
+  });
 }

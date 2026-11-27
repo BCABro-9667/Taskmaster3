@@ -12,7 +12,15 @@ import {
     updateUrlCategory as updateUrlCategoryInDb, 
     deleteUrlCategory as deleteUrlCategoryInDb 
 } from '@/lib/url-storage';
-import { getCache, setCache } from '@/lib/cache-utils';
+import { getCache, getCacheTimestamp, setCache } from '@/lib/cache-utils';
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeBackgroundWithPending,
+  prependOptimisticItem,
+  reconcileOptimisticItem,
+  removeOptimisticItem,
+} from '@/lib/workspace-helpers';
 
 // --- Query Keys ---
 const urlStorageKeys = {
@@ -26,29 +34,25 @@ const urlStorageKeys = {
 // URLs
 export function useUrls(userId: string | null | undefined) {
   const queryKey = urlStorageKeys.urls(userId!);
-  
+  const queryClient = useQueryClient();
+  const cacheKey = `urls_${userId}`;
+
   const queryFn = async () => {
-    // Try to get from cache first
-    const cachedData = getCache<Url[]>(`urls_${userId}`);
-    if (cachedData) {
-      console.log('URLs loaded from cache');
-      return cachedData;
-    }
-    
-    // Fetch from database if not in cache
     const data = await getUrlsFromDb(userId!);
-    
-    // Cache the result with a longer expiration for offline access
-    setCache(`urls_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
-    
-    return data;
+    const currentCached = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? undefined;
+    const merged = mergeBackgroundWithPending(data, currentCached);
+    setCache(cacheKey, merged);
+    return merged;
   };
 
   return useQuery<Url[]>({
     queryKey,
-    queryFn: () => queryFn(),
+    queryFn,
     enabled: !!userId,
-    staleTime: 1000 * 60 * 60 * 24, // 24 hours
+    initialData: () => (userId ? getCache<Url[]>(cacheKey) ?? undefined : undefined),
+    initialDataUpdatedAt: () => (userId ? getCacheTimestamp(cacheKey) : undefined),
+    staleTime: 1000 * 60 * 5, // 5 minutes
+    gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -57,22 +61,48 @@ type CreateUrlPayload = Parameters<typeof createUrlInDb>[1];
 export function useCreateUrl(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = urlStorageKeys.urls(userId!);
-
-  const mutationFn = createUrlInDb;
+  const cacheKey = `urls_${userId}`;
 
   return useMutation({
     mutationFn: (newUrlData: CreateUrlPayload) => {
-        if (!userId) throw new Error("User not authenticated");
-        return mutationFn(userId, newUrlData);
+      if (!userId) throw new Error("User not authenticated");
+      return createUrlInDb(userId, newUrlData);
     },
-    onSuccess: (newUrl) => {
-      queryClient.invalidateQueries({ queryKey });
-      
-      // Update cache with new URL
-      const cachedUrls = getCache<Url[]>(`urls_${userId}`);
-      if (cachedUrls) {
-        setCache(`urls_${userId}`, [newUrl, ...cachedUrls], 24 * 60 * 60 * 1000); // 24 hours
-      }
+    onMutate: (newUrlData) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousUrls = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? [];
+      const tempId = createOptimisticId('url');
+      const nowIso = new Date().toISOString();
+
+      const optimisticUrl: Url = {
+        id: tempId,
+        title: newUrlData.title,
+        url: newUrlData.url,
+        categoryId: newUrlData.categoryId || 'uncategorized',
+        createdBy: userId || '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const nextUrls = prependOptimisticItem(previousUrls, optimisticUrl);
+      queryClient.setQueryData<Url[]>(queryKey, nextUrls);
+      if (userId) setCache(cacheKey, nextUrls);
+
+      return { tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (!context?.tempId) return;
+      const updated = removeOptimisticItem(queryClient.getQueryData<Url[]>(queryKey), context.tempId);
+      queryClient.setQueryData<Url[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
+    },
+    onSuccess: (newUrl, _vars, context) => {
+      const current = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? [];
+      const updated = context?.tempId
+        ? reconcileOptimisticItem(current, context.tempId, newUrl)
+        : prependOptimisticItem(current, newUrl);
+      queryClient.setQueryData<Url[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
     },
   });
 }
@@ -82,25 +112,37 @@ type UpdateUrlPayload = { id: string; updates: Partial<CreateUrlPayload> };
 export function useUpdateUrl(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = urlStorageKeys.urls(userId!);
-
-  const mutationFn = updateUrlInDb;
+  const cacheKey = `urls_${userId}`;
 
   return useMutation({
-    mutationFn: ({ id, updates }: UpdateUrlPayload) => {
-        if (!userId) throw new Error("User not authenticated");
-        return mutationFn(userId, id, updates);
+    mutationFn: async ({ id, updates }: UpdateUrlPayload) => {
+      if (!userId) throw new Error("User not authenticated");
+      if (isOptimisticId(id)) return null;
+      return updateUrlInDb(userId, id, updates);
+    },
+    onMutate: ({ id, updates }) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousUrls = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? [];
+      const nextUrls = previousUrls.map((url) =>
+        url.id === id ? { ...url, ...updates, updatedAt: new Date().toISOString() } : url
+      );
+      queryClient.setQueryData<Url[]>(queryKey, nextUrls);
+      if (userId) setCache(cacheKey, nextUrls);
+
+      return { previousUrls };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousUrls) {
+        queryClient.setQueryData<Url[]>(queryKey, context.previousUrls);
+        if (userId) setCache(cacheKey, context.previousUrls);
+      }
     },
     onSuccess: (updatedUrl) => {
-      queryClient.invalidateQueries({ queryKey });
-      
-      // Update cache with updated URL
-      const cachedUrls = getCache<Url[]>(`urls_${userId}`);
-      if (cachedUrls) {
-        const updatedUrls = cachedUrls.map(url => 
-          url.id === updatedUrl?.id ? updatedUrl : url
-        );
-        setCache(`urls_${userId}`, updatedUrls, 24 * 60 * 60 * 1000); // 24 hours
-      }
+      if (!updatedUrl) return;
+      const current = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? [];
+      const updatedUrls = current.map((url) => (url.id === updatedUrl.id ? updatedUrl : url));
+      queryClient.setQueryData<Url[]>(queryKey, updatedUrls);
+      if (userId) setCache(cacheKey, updatedUrls);
     },
   });
 }
@@ -108,23 +150,28 @@ export function useUpdateUrl(userId: string | null | undefined) {
 
 export function useDeleteUrl(userId: string | null | undefined) {
   const queryClient = useQueryClient();
-  const queryKey = urlStorageKeys.urls(userId!,);
-  
-  const mutationFn = deleteUrlInDb;
+  const queryKey = urlStorageKeys.urls(userId!);
+  const cacheKey = `urls_${userId}`;
 
   return useMutation({
-    mutationFn: (urlId: string) => {
-        if (!userId) throw new Error("User not authenticated");
-        return mutationFn(userId, urlId);
+    mutationFn: async (urlId: string) => {
+      if (!userId) throw new Error("User not authenticated");
+      if (isOptimisticId(urlId)) return true;
+      return deleteUrlInDb(userId, urlId);
     },
-    onSuccess: (_, urlId) => {
-      queryClient.invalidateQueries({ queryKey });
-      
-      // Update cache by removing deleted URL
-      const cachedUrls = getCache<Url[]>(`urls_${userId}`);
-      if (cachedUrls) {
-        const updatedUrls = cachedUrls.filter(url => url.id !== urlId);
-        setCache(`urls_${userId}`, updatedUrls, 24 * 60 * 60 * 1000); // 24 hours
+    onMutate: (urlId) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousUrls = queryClient.getQueryData<Url[]>(queryKey) ?? getCache<Url[]>(cacheKey) ?? [];
+      const nextUrls = previousUrls.filter((url) => url.id !== urlId);
+      queryClient.setQueryData<Url[]>(queryKey, nextUrls);
+      if (userId) setCache(cacheKey, nextUrls);
+
+      return { previousUrls };
+    },
+    onError: (_err, _urlId, context) => {
+      if (context?.previousUrls) {
+        queryClient.setQueryData<Url[]>(queryKey, context.previousUrls);
+        if (userId) setCache(cacheKey, context.previousUrls);
       }
     },
   });
@@ -132,30 +179,27 @@ export function useDeleteUrl(userId: string | null | undefined) {
 
 // Categories
 export function useUrlCategories(userId: string | null | undefined) {
-    const queryKey = urlStorageKeys.categories(userId!);
+  const queryKey = urlStorageKeys.categories(userId!);
+  const queryClient = useQueryClient();
+  const cacheKey = `url_categories_${userId}`;
 
-    const queryFn = async () => {
-      // Try to get from cache first
-      const cachedData = getCache<UrlCategory[]>(`url_categories_${userId}`);
-      if (cachedData) {
-        console.log('URL categories loaded from cache');
-        return cachedData;
-      }
-      
-      // Fetch from database if not in cache
-      const data = await getUrlCategoriesFromDb(userId!);
-      
-      // Cache the result with a longer expiration for offline access
-      setCache(`url_categories_${userId}`, data, 24 * 60 * 60 * 1000); // 24 hours
-      
-      return data;
-    };
+  const queryFn = async () => {
+    const data = await getUrlCategoriesFromDb(userId!);
+    const currentCached =
+      queryClient.getQueryData<UrlCategory[]>(queryKey) ?? getCache<UrlCategory[]>(cacheKey) ?? undefined;
+    const merged = mergeBackgroundWithPending(data, currentCached);
+    setCache(cacheKey, merged);
+    return merged;
+  };
 
   return useQuery<UrlCategory[]>({
     queryKey,
-    queryFn: () => queryFn(),
+    queryFn,
     enabled: !!userId,
-    staleTime: 1000 * 60 * 60 * 24, // 24 hours
+    initialData: () => (userId ? getCache<UrlCategory[]>(cacheKey) ?? undefined : undefined),
+    initialDataUpdatedAt: () => (userId ? getCacheTimestamp(cacheKey) : undefined),
+    staleTime: 1000 * 60 * 5, // 5 minutes
+    gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });
 }
 
@@ -164,22 +208,47 @@ type CreateUrlCategoryPayload = Parameters<typeof createUrlCategoryInDb>[1];
 export function useCreateUrlCategory(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = urlStorageKeys.categories(userId!);
-  
-  const mutationFn = createUrlCategoryInDb;
+  const cacheKey = `url_categories_${userId}`;
 
   return useMutation({
     mutationFn: (data: CreateUrlCategoryPayload) => {
-        if (!userId) throw new Error("User not authenticated");
-        return mutationFn(userId, data);
+      if (!userId) throw new Error("User not authenticated");
+      return createUrlCategoryInDb(userId, data);
     },
-    onSuccess: (newCategory) => {
-      queryClient.invalidateQueries({ queryKey });
-      
-      // Update cache with new category
-      const cachedCategories = getCache<UrlCategory[]>(`url_categories_${userId}`);
-      if (cachedCategories) {
-        setCache(`url_categories_${userId}`, [...cachedCategories, newCategory], 24 * 60 * 60 * 1000); // 24 hours
-      }
+    onMutate: (data) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousCategories =
+        queryClient.getQueryData<UrlCategory[]>(queryKey) ?? getCache<UrlCategory[]>(cacheKey) ?? [];
+      const tempId = createOptimisticId('cat');
+      const nowIso = new Date().toISOString();
+
+      const optimisticCategory: UrlCategory = {
+        id: tempId,
+        name: data.name,
+        createdBy: userId || '',
+        createdAt: nowIso,
+      };
+
+      const nextCategories = [...previousCategories, optimisticCategory];
+      queryClient.setQueryData<UrlCategory[]>(queryKey, nextCategories);
+      if (userId) setCache(cacheKey, nextCategories);
+
+      return { tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (!context?.tempId) return;
+      const updated = removeOptimisticItem(queryClient.getQueryData<UrlCategory[]>(queryKey), context.tempId);
+      queryClient.setQueryData<UrlCategory[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
+    },
+    onSuccess: (newCategory, _vars, context) => {
+      const current =
+        queryClient.getQueryData<UrlCategory[]>(queryKey) ?? getCache<UrlCategory[]>(cacheKey) ?? [];
+      const updated = context?.tempId
+        ? reconcileOptimisticItem(current, context.tempId, newCategory)
+        : [...current, newCategory];
+      queryClient.setQueryData<UrlCategory[]>(queryKey, updated);
+      if (userId) setCache(cacheKey, updated);
     },
   });
 }
@@ -189,47 +258,88 @@ type UpdateUrlCategoryPayload = { id: string; name: string };
 export function useUpdateUrlCategory(userId: string | null | undefined) {
   const queryClient = useQueryClient();
   const queryKey = urlStorageKeys.categories(userId!);
-
-  const mutationFn = updateUrlCategoryInDb;
+  const cacheKey = `url_categories_${userId}`;
 
   return useMutation({
     mutationFn: async ({ id, name }: UpdateUrlCategoryPayload) => {
       if (!userId) throw new Error("User not authenticated");
-      return mutationFn(userId, id, { name });
+      if (isOptimisticId(id)) return null;
+      return updateUrlCategoryInDb(userId, id, { name });
+    },
+    onMutate: ({ id, name }) => {
+      void queryClient.cancelQueries({ queryKey });
+      const previousCategories =
+        queryClient.getQueryData<UrlCategory[]>(queryKey) ?? getCache<UrlCategory[]>(cacheKey) ?? [];
+      const nextCategories = previousCategories.map((cat) =>
+        cat.id === id ? { ...cat, name } : cat
+      );
+      queryClient.setQueryData<UrlCategory[]>(queryKey, nextCategories);
+      if (userId) setCache(cacheKey, nextCategories);
+
+      return { previousCategories };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousCategories) {
+        queryClient.setQueryData<UrlCategory[]>(queryKey, context.previousCategories);
+        if (userId) setCache(cacheKey, context.previousCategories);
+      }
     },
     onSuccess: (updatedCategory) => {
-      queryClient.invalidateQueries({ queryKey });
-      
-      // Update cache with updated category
-      const cachedCategories = getCache<UrlCategory[]>(`url_categories_${userId}`);
-      if (cachedCategories) {
-        const updatedCategories = cachedCategories.map(category => 
-          category.id === updatedCategory?.id ? updatedCategory : category
-        );
-        setCache(`url_categories_${userId}`, updatedCategories, 24 * 60 * 60 * 1000); // 24 hours
-      }
+      if (!updatedCategory) return;
+      const current =
+        queryClient.getQueryData<UrlCategory[]>(queryKey) ?? getCache<UrlCategory[]>(cacheKey) ?? [];
+      const updatedCategories = current.map((category) =>
+        category.id === updatedCategory.id ? updatedCategory : category
+      );
+      queryClient.setQueryData<UrlCategory[]>(queryKey, updatedCategories);
+      if (userId) setCache(cacheKey, updatedCategories);
     },
   });
 }
 
 export function useDeleteUrlCategory(userId: string | null | undefined) {
   const queryClient = useQueryClient();
-  
-  const mutationFn = deleteUrlCategoryInDb;
+  const categoriesKey = urlStorageKeys.categories(userId!);
+  const urlsKey = urlStorageKeys.urls(userId!);
+  const categoriesCacheKey = `url_categories_${userId}`;
+  const urlsCacheKey = `urls_${userId}`;
 
   return useMutation({
-    mutationFn: (categoryId: string) => {
-        if (!userId) throw new Error("User not authenticated");
-        return mutationFn(userId, categoryId);
+    mutationFn: async (categoryId: string) => {
+      if (!userId) throw new Error("User not authenticated");
+      if (isOptimisticId(categoryId)) return true;
+      return deleteUrlCategoryInDb(userId, categoryId);
     },
-    onSuccess: (_, categoryId) => {
-      queryClient.invalidateQueries({ queryKey: urlStorageKeys.all(userId!) });
-      
-      // Update cache by removing deleted category
-      const cachedCategories = getCache<UrlCategory[]>(`url_categories_${userId}`);
-      if (cachedCategories) {
-        const updatedCategories = cachedCategories.filter(category => category.id !== categoryId);
-        setCache(`url_categories_${userId}`, updatedCategories, 24 * 60 * 60 * 1000); // 24 hours
+    onMutate: (categoryId) => {
+      void queryClient.cancelQueries({ queryKey: categoriesKey });
+      void queryClient.cancelQueries({ queryKey: urlsKey });
+      const previousCategories =
+        queryClient.getQueryData<UrlCategory[]>(categoriesKey) ?? getCache<UrlCategory[]>(categoriesCacheKey) ?? [];
+      const previousUrls =
+        queryClient.getQueryData<Url[]>(urlsKey) ?? getCache<Url[]>(urlsCacheKey) ?? [];
+
+      const nextCategories = previousCategories.filter((category) => category.id !== categoryId);
+      const nextUrls = previousUrls.map((u) =>
+        u.categoryId === categoryId ? { ...u, categoryId: 'uncategorized' } : u
+      );
+
+      queryClient.setQueryData<UrlCategory[]>(categoriesKey, nextCategories);
+      queryClient.setQueryData<Url[]>(urlsKey, nextUrls);
+      if (userId) {
+        setCache(categoriesCacheKey, nextCategories);
+        setCache(urlsCacheKey, nextUrls);
+      }
+
+      return { previousCategories, previousUrls };
+    },
+    onError: (_err, _categoryId, context) => {
+      if (context?.previousCategories) {
+        queryClient.setQueryData<UrlCategory[]>(categoriesKey, context.previousCategories);
+        if (userId) setCache(categoriesCacheKey, context.previousCategories);
+      }
+      if (context?.previousUrls) {
+        queryClient.setQueryData<Url[]>(urlsKey, context.previousUrls);
+        if (userId) setCache(urlsCacheKey, context.previousUrls);
       }
     },
   });

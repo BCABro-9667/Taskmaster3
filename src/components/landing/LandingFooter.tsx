@@ -2,7 +2,7 @@
 export function LandingFooter() {
   return (
     <footer className="relative border-t border-border/40 bg-background pt-5 pb-4">
-      <div className="container flex flex-col items-center justify-center gap-2">
+      <div className="w-full px-[5%] flex flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground text-center">
           &copy; {new Date().getFullYear()} TaskMaster. All rights reserved.
         </p>

@@ -1,16 +1,13 @@
 import mongoose from 'mongoose';
 
-const MONGO_URI = process.env.MONGO_URI;
+mongoose.set('bufferCommands', false);
 
-if (!MONGO_URI) {
-  throw new Error(
-    'Please define the MONGO_URI environment variable inside .env'
-  );
-}
+const MONGO_URI = process.env.MONGO_URI;
 
 interface MongooseCache {
   conn: typeof mongoose | null;
-  promise: Promise<typeof mongoose> | null;
+  promise: Promise<typeof mongoose | null> | null;
+  warned?: boolean;
 }
 
 declare global {
@@ -21,10 +18,18 @@ declare global {
 let cached = global.mongoose;
 
 if (!cached) {
-  cached = global.mongoose = { conn: null, promise: null };
+  cached = global.mongoose = { conn: null, promise: null, warned: false };
 }
 
-async function dbConnect(): Promise<typeof mongoose> {
+async function dbConnect(): Promise<typeof mongoose | null> {
+  if (!MONGO_URI) {
+    if (!cached.warned) {
+      console.warn('[AI Studio] MONGO_URI is not set — using in-memory mock database');
+      cached.warned = true;
+    }
+    return null;
+  }
+
   if (cached.conn) {
     return cached.conn;
   }
@@ -32,17 +37,27 @@ async function dbConnect(): Promise<typeof mongoose> {
   if (!cached.promise) {
     const opts = {
       bufferCommands: false,
+      serverSelectionTimeoutMS: 3000,
     };
 
-    cached.promise = mongoose.connect(MONGO_URI!, opts).then((mongooseInstance) => {
-      return mongooseInstance;
-    });
+    cached.promise = mongoose
+      .connect(MONGO_URI, opts)
+      .then((mongooseInstance) => mongooseInstance)
+      .catch((err) => {
+        console.warn('[AI Studio] MongoDB not connected — using in-memory mock database:', err?.message || err);
+        return null;
+      });
   }
+
   try {
     cached.conn = await cached.promise;
   } catch (e) {
     cached.promise = null;
-    throw e;
+    return null;
+  }
+
+  if (!cached.conn) {
+    cached.promise = null;
   }
 
   return cached.conn;
