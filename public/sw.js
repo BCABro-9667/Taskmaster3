@@ -1,4 +1,4 @@
-const CACHE_NAME = 'taskmaster-cache-v4';
+const CACHE_NAME = 'taskmaster-cache-v5';
 const PRECACHE_ASSETS = [
   '/',
   '/manifest.json',
@@ -78,11 +78,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strategy: Stale-While-Revalidate for navigations and precached assets
-  if (
-    PRECACHE_ASSETS.includes(url.pathname) ||
-    event.request.mode === 'navigate'
-  ) {
+  // Strategy: Network First for page navigations so new deploys are picked up
+  // immediately (stale HTML would reference JS chunks that no longer exist).
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse.ok) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() =>
+          caches
+            .match(event.request)
+            .then((cached) => cached || caches.match('/'))
+        )
+    );
+    return;
+  }
+
+  // Strategy: Stale-While-Revalidate for precached static assets
+  if (PRECACHE_ASSETS.includes(url.pathname)) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) => {
         return cache.match(event.request).then((cachedResponse) => {
@@ -93,9 +111,7 @@ self.addEventListener('fetch', (event) => {
               }
               return networkResponse;
             })
-            .catch(() => {
-              return caches.match('/');
-            });
+            .catch(() => cachedResponse);
           return cachedResponse || fetchedResponsePromise;
         });
       })
