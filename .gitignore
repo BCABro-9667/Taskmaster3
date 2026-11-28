@@ -111,3 +111,5 @@ desktop.ini
 .turbo
 .cache
 .parcel-cache
+# Local Netlify folder
+.netlify
