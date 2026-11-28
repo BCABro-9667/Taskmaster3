@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UNASSIGNED_FILTER_ID,
+  countTasksByAssignee,
   createOptimisticId,
+  filterNotesByCategoryAndSearch,
   filterTasksByAssigneeAndSearch,
   findUrlsInText,
   isOptimisticId,
@@ -12,6 +14,7 @@ import {
   reconcileOptimisticItem,
   removeOptimisticItem,
   sortTasksWithPinned,
+  truncateTextWithEllipsis,
 } from './workspace-helpers';
 
 test('normalizeVideoUrl converts YouTube, Shorts, and Vimeo URLs to embed format', () => {
@@ -125,4 +128,34 @@ test('optimistic list helpers prepend, reconcile, remove, and preserve pending i
   // tempB fails -> removes only tempB
   const afterFailure = removeOptimisticItem(reconciled, tempB);
   assert.deepEqual(afterFailure.map((x) => x.id), ['db_2', 'db_1', 'db_0']);
+});
+
+test('truncateTextWithEllipsis supports mobile 30-char and desktop 60-char URL lengths', () => {
+  const longUrl = 'https://example.com/very/long/path/segment/for/testing/desktop-and-mobile-limits';
+  assert.equal(truncateTextWithEllipsis(longUrl, 30), `${longUrl.slice(0, 30)}...`);
+  assert.equal(truncateTextWithEllipsis(longUrl, 60), `${longUrl.slice(0, 60)}...`);
+  assert.equal(truncateTextWithEllipsis('https://short.dev', 30), 'https://short.dev');
+});
+
+test('countTasksByAssignee counts total tasks per assignee across all statuses', () => {
+  const counts = countTasksByAssignee([
+    { assignedTo: { id: 'a1' } },
+    { assignedTo: { id: 'a1' } },
+    { assignedTo: { id: 'a2' } },
+    { assignedTo: null },
+  ]);
+  assert.deepEqual(counts, { a1: 2, a2: 1 });
+});
+
+test('filterNotesByCategoryAndSearch filters by all, uncategorized, category id, and search term', () => {
+  const notes = [
+    { id: 'n1', title: 'Sprint retro', description: 'Team feedback', categoryId: 'c1' },
+    { id: 'n2', title: 'Random thought', description: 'Quick reminder', categoryId: 'uncategorized' },
+    { id: 'n3', title: 'Legacy note', description: 'No category field' },
+  ];
+
+  assert.deepEqual(filterNotesByCategoryAndSearch(notes, 'all', '').map((n) => n.id), ['n1', 'n2', 'n3']);
+  assert.deepEqual(filterNotesByCategoryAndSearch(notes, 'c1', '').map((n) => n.id), ['n1']);
+  assert.deepEqual(filterNotesByCategoryAndSearch(notes, 'uncategorized', '').map((n) => n.id), ['n2', 'n3']);
+  assert.deepEqual(filterNotesByCategoryAndSearch(notes, 'uncategorized', 'reminder').map((n) => n.id), ['n2']);
 });

@@ -167,3 +167,51 @@ export function mergeBackgroundWithPending<T extends { id: string }>(
   const uniquePending = pendingOptimistic.filter((item) => !freshIds.has(item.id));
   return [...uniquePending, ...freshItems];
 }
+
+export function truncateTextWithEllipsis(text: string, maxChars: number): string {
+  if (!text) return '';
+  if (maxChars <= 0) return '';
+  return text.length > maxChars ? `${text.substring(0, maxChars)}...` : text;
+}
+
+export function countTasksByAssignee(
+  tasks: Array<{ assignedTo?: { id?: string } | null }>
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const task of tasks) {
+    const id = task.assignedTo?.id;
+    if (id) {
+      counts[id] = (counts[id] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+export interface FilterableNoteLike {
+  title: string;
+  description?: string;
+  categoryId?: string;
+}
+
+export function filterNotesByCategoryAndSearch<T extends FilterableNoteLike>(
+  notes: T[],
+  activeCategoryId: string,
+  searchTerm: string
+): T[] {
+  const normalizedQuery = searchTerm.trim().toLowerCase();
+  return notes.filter((note) => {
+    const matchesCategory =
+      activeCategoryId === 'all' ||
+      (activeCategoryId === 'uncategorized'
+        ? !note.categoryId || note.categoryId === 'uncategorized'
+        : note.categoryId === activeCategoryId);
+
+    if (!matchesCategory) return false;
+    if (!normalizedQuery) return true;
+
+    return (
+      note.title.toLowerCase().includes(normalizedQuery) ||
+      (note.description?.toLowerCase().includes(normalizedQuery) ?? false)
+    );
+  });
+}

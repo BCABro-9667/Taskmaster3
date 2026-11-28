@@ -33,32 +33,48 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useNotes, useUpdateNote, useDeleteNote } from '@/hooks/use-notes';
+import { useNotes, useUpdateNote, useDeleteNote, useNoteCategories } from '@/hooks/use-notes';
 import { cn } from '@/lib/utils';
 import { UnlockDialog } from '@/components/notes/UnlockDialog';
+import { NoteCategoryTabs } from '@/components/notes/NoteCategoryTabs';
+import { NoteCategoryModal } from '@/components/notes/NoteCategoryModal';
+import { NoteCategoryActionMenu } from '@/components/notes/NoteCategoryActionMenu';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { filterNotesByCategoryAndSearch } from '@/lib/workspace-helpers';
 import Link from 'next/link';
-import { Separator } from '@/components/ui/separator';
 import 'quill/dist/quill.snow.css';
 
 
 const noteFormSchema = z.object({
   title: z.string().min(1, 'Title is required').max(100, 'Title is too long'),
   description: z.string().optional(),
+  categoryId: z.string(),
 });
 
 type NoteFormValues = z.infer<typeof noteFormSchema>;
 
 type UnlockAction = 'view' | 'remove_lock';
+const CREATE_NEW_CATEGORY_VALUE = '__CREATE_NEW_NOTE_CAT__';
 
 export default function NotesPage() {
   const currentUser: User | null = getCurrentUser();
   const { toast } = useToast();
   
   const { data: notes = [], isLoading } = useNotes(currentUser?.id);
+  const { data: categories = [] } = useNoteCategories(currentUser?.id);
   const { mutate: updateNote, isPending: isUpdating } = useUpdateNote(currentUser?.id);
   const { mutate: deleteNote } = useDeleteNote(currentUser?.id);
   
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isFormDialogOpen, setIsFormDialogOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [deletingNote, setDeletingNote] = useState<Note | null>(null);
@@ -98,6 +114,7 @@ export default function NotesPage() {
     defaultValues: {
       title: '',
       description: '',
+      categoryId: 'uncategorized',
     }
   });
 
@@ -106,8 +123,17 @@ export default function NotesPage() {
     form.reset({
       title: note.title,
       description: note.description,
+      categoryId: note.categoryId || 'uncategorized',
     });
     setIsFormDialogOpen(true);
+  };
+
+  const handleEditCategorySelect = (value: string) => {
+    if (value === CREATE_NEW_CATEGORY_VALUE) {
+      setIsCategoryModalOpen(true);
+    } else {
+      form.setValue('categoryId', value);
+    }
   };
 
   const handleFormSubmit: SubmitHandler<NoteFormValues> = async (data) => {
@@ -163,15 +189,18 @@ export default function NotesPage() {
   };
 
 
+  const categoryNamesById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const cat of categories) {
+      map[cat.id] = cat.name;
+    }
+    return map;
+  }, [categories]);
+
   const filteredNotes = useMemo(() => {
     const sortedNotes = [...notes].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    if (!searchTerm) return sortedNotes;
-    
-    return sortedNotes.filter(note =>
-      note.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (note.description && note.description.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  }, [notes, searchTerm]);
+    return filterNotesByCategoryAndSearch(sortedNotes, activeCategoryId, searchTerm);
+  }, [notes, activeCategoryId, searchTerm]);
 
   const handlePrintNote = (noteId: string) => {
     const noteElement = document.getElementById(`note-${noteId}`);
@@ -211,24 +240,32 @@ export default function NotesPage() {
   const isSubmitting = isUpdating;
 
   return (
-    <div className="space-y-8">
-      <div className="relative no-print flex items-center gap-3" style={{ position: 'relative', zIndex: '1' }}>
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Search notes by title or content..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10 w-full"
-          />
+    <div className="space-y-6">
+      <div className="space-y-4 no-print">
+        <div className="relative flex items-center gap-3" style={{ position: 'relative', zIndex: '1' }}>
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search notes by title or content..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10 w-full"
+            />
+          </div>
+          <Button asChild size="default" className="flex-shrink-0">
+            <Link href="/notes/new">
+              <Plus className="mr-2 h-5 w-5" />
+              Create Note
+            </Link>
+          </Button>
         </div>
-        <Button asChild size="default" className="flex-shrink-0">
-          <Link href="/notes/new">
-            <Plus className="mr-2 h-5 w-5" />
-            Create Note
-          </Link>
-        </Button>
+        <NoteCategoryTabs
+          categories={categories}
+          activeCategoryId={activeCategoryId}
+          onCategoryChange={setActiveCategoryId}
+          onAddCategory={() => setIsCategoryModalOpen(true)}
+        />
       </div>
       
       {filteredNotes.length > 0 ? (
@@ -261,9 +298,16 @@ export default function NotesPage() {
                 <div className="flex items-center justify-between gap-4 p-4">
                   {/* Title and Description Section */}
                   <div className="flex-grow min-w-0">
-                    <h3 className="text-lg font-semibold truncate printable-note-title mb-1">
-                      {note.title}
-                    </h3>
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 className="text-lg font-semibold truncate printable-note-title">
+                        {note.title}
+                      </h3>
+                      {note.categoryId && note.categoryId !== 'uncategorized' && categoryNamesById[note.categoryId] && (
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          {categoryNamesById[note.categoryId]}
+                        </span>
+                      )}
+                    </div>
                     {isNoteLocked ? (
                       <div className="flex items-center gap-2 text-muted-foreground/50">
                         <Lock className="h-4 w-4 flex-shrink-0" />
@@ -398,12 +442,51 @@ export default function NotesPage() {
                   />
                   <FormField
                     control={form.control}
+                    name="categoryId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-lg font-semibold">Category</FormLabel>
+                        <Select onValueChange={handleEditCategorySelect} value={field.value}>
+                          <FormControl>
+                            <SelectTrigger className="w-full sm:w-[260px]">
+                              <SelectValue placeholder="Select category" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="uncategorized">Uncategorized</SelectItem>
+                            {categories.length > 0 && <SelectSeparator />}
+                            {categories.map((cat) => (
+                              <SelectItem key={cat.id} value={cat.id} className="group/item">
+                                <div className="flex justify-between items-center w-full gap-2">
+                                  <span>{cat.name}</span>
+                                  <NoteCategoryActionMenu
+                                    category={cat}
+                                    triggerClass="opacity-0 group-hover/item:opacity-100"
+                                  />
+                                </div>
+                              </SelectItem>
+                            ))}
+                            <SelectSeparator />
+                            <SelectItem value={CREATE_NEW_CATEGORY_VALUE}>
+                              <div className="flex items-center text-primary">
+                                <Plus className="mr-2 h-4 w-4" />
+                                Add Category
+                              </div>
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
                     name="description"
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel className="text-lg font-semibold">Content</FormLabel>
                         <FormControl>
-                          <div className="min-h-[400px] border rounded-lg bg-background/60">
+                          <div className="min-h-[400px] rounded-lg bg-background/60">
                             <QuillEditor
                               value={field.value || ''}
                               onChange={field.onChange}
@@ -568,6 +651,10 @@ export default function NotesPage() {
           </DialogContent>
         </Dialog>
       )}
+      <NoteCategoryModal
+        isOpen={isCategoryModalOpen}
+        onOpenChange={setIsCategoryModalOpen}
+      />
     </div>
   );
 }

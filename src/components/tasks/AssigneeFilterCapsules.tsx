@@ -112,21 +112,10 @@ export function AssigneeFilterCapsules({
       >
         <Users className="h-3.5 w-3.5" />
         <span>All</span>
-        <span
-          className={cn(
-            'rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold',
-            selectedAssigneeIds.length === 0
-              ? 'bg-primary-foreground/20 text-primary-foreground'
-              : 'bg-muted text-muted-foreground'
-          )}
-        >
-          {totalPendingCount}
-        </span>
       </button>
 
       {assignees.map((assignee) => {
         const isSelected = selectedAssigneeIds.includes(assignee.id);
-        const count = countsByAssignee[assignee.id] || 0;
         return (
           <button
             key={assignee.id}
@@ -134,7 +123,7 @@ export function AssigneeFilterCapsules({
             onClick={() => handleCapsuleClick(assignee.id)}
             aria-pressed={isSelected}
             className={cn(
-              'inline-flex shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3 py-1 text-sm font-medium transition-all border',
+              'inline-flex shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3.5 py-1 text-sm font-medium transition-all border',
               isSelected
                 ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                 : 'bg-card text-foreground border-border hover:bg-muted/70'
@@ -156,16 +145,6 @@ export function AssigneeFilterCapsules({
               </AvatarFallback>
             </Avatar>
             <span className="truncate max-w-[140px]">{assignee.name}</span>
-            <span
-              className={cn(
-                'rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold',
-                isSelected
-                  ? 'bg-primary-foreground/20 text-primary-foreground'
-                  : 'bg-muted text-muted-foreground'
-              )}
-            >
-              {count}
-            </span>
           </button>
         );
       })}
@@ -183,16 +162,6 @@ export function AssigneeFilterCapsules({
           )}
         >
           <span>Unassigned</span>
-          <span
-            className={cn(
-              'rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold',
-              selectedAssigneeIds.includes(UNASSIGNED_FILTER_ID)
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-muted text-muted-foreground'
-            )}
-          >
-            {unassignedCount}
-          </span>
         </button>
       )}
     </div>

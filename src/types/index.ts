@@ -33,10 +33,18 @@ export interface Task {
   createdBy: string; // Added createdBy
 }
 
+export interface NoteCategory {
+  id: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+}
+
 export interface Note {
   id: string;
   title: string;
   description: string;
+  categoryId?: string; // 'uncategorized' or category id
   isLocked: boolean;
   createdAt: string; // ISO date string
   updatedAt: string; // ISO date string

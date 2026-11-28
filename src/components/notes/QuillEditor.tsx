@@ -258,10 +258,10 @@ export const QuillEditor = forwardRef<QuillEditorRef, QuillEditorProps>(
               flex-direction: column;
               width: 100%;
             }
-            .quill-wrapper .ql-toolbar {
+            .quill-wrapper .ql-toolbar,
+            .quill-wrapper .ql-toolbar.ql-snow {
               background: hsl(var(--muted));
-              border: none;
-              border-bottom: 1px solid hsl(var(--border));
+              border: none !important;
               border-top-left-radius: 0.5rem;
               border-top-right-radius: 0.5rem;
               outline: none;
@@ -269,11 +269,12 @@ export const QuillEditor = forwardRef<QuillEditorRef, QuillEditorProps>(
               top: 0;
               z-index: 5;
             }
-            .quill-wrapper .ql-container {
+            .quill-wrapper .ql-container,
+            .quill-wrapper .ql-container.ql-snow {
               height: auto;
               min-height: 280px;
               font-size: 16px;
-              border: none;
+              border: none !important;
               outline: none;
               border-bottom-left-radius: 0.5rem;
               border-bottom-right-radius: 0.5rem;

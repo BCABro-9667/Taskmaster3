@@ -39,10 +39,11 @@ import Link from 'next/link';
 import { getCurrentUser as clientAuthGetCurrentUser } from '@/lib/client-auth';
 import { useLoadingBar } from '@/hooks/use-loading-bar';
 import { useRouter } from 'next/navigation';
-import { useAssignees } from '@/hooks/use-tasks';
+import { useTasks, useAssignees } from '@/hooks/use-tasks';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useQueryClient } from '@tanstack/react-query';
 import { clearCache } from '@/lib/cache-utils';
+import { countTasksByAssignee } from '@/lib/workspace-helpers';
 
 
 export default function AssigneesPage() {
@@ -53,6 +54,9 @@ export default function AssigneesPage() {
   
   const currentUser = clientAuthGetCurrentUser();
   const { data: assignees = [], isLoading } = useAssignees(currentUser?.id);
+  const { data: tasks = [] } = useTasks(currentUser?.id, currentUser);
+
+  const taskCountsByAssignee = useMemo(() => countTasksByAssignee(tasks), [tasks]);
 
   const { toast } = useToast();
   const { start, complete } = useLoadingBar();
@@ -147,6 +151,7 @@ export default function AssigneesPage() {
                 <TableHead className="w-24 text-primary-foreground">Profile Img</TableHead>
                 <TableHead className="text-primary-foreground">Name</TableHead>
                 <TableHead className="text-primary-foreground">Designation</TableHead>
+                <TableHead className="text-center text-primary-foreground">Total Tasks</TableHead>
                 <TableHead className="text-right text-primary-foreground">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -164,8 +169,18 @@ export default function AssigneesPage() {
                       </AvatarFallback>
                     </Avatar>
                   </TableCell>
-                  <TableCell className="font-medium">{assigneeItem.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link
+                      href={`/assignees/${assigneeItem.id}`}
+                      className="text-foreground hover:text-primary hover:underline transition-colors"
+                    >
+                      {assigneeItem.name}
+                    </Link>
+                  </TableCell>
                   <TableCell>{assigneeItem.designation || 'N/A'}</TableCell>
+                  <TableCell className="text-center font-medium">
+                    {taskCountsByAssignee[assigneeItem.id] || 0}
+                  </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>

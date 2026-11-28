@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
-import type { Assignee, Note, Task, Url, UrlCategory, User } from '@/types';
+import type { Assignee, Note, NoteCategory, Task, Url, UrlCategory, User } from '@/types';
 
 export interface MockUserRecord extends User {
   passwordHash: string;
@@ -16,6 +16,7 @@ interface MockStore {
   assignees: Assignee[];
   tasks: MockTaskRecord[];
   notes: Note[];
+  noteCategories: NoteCategory[];
   urls: Url[];
   urlCategories: UrlCategory[];
 }
@@ -110,12 +111,14 @@ function createInitialStore(): MockStore {
         id: '650000000000000000000401',
         title: 'Welcome to TaskMaster Notes',
         description: '<p>Capture meeting notes, project ideas, and secure private notes with a 4-digit PIN in Profile Settings.</p>',
+        categoryId: 'uncategorized',
         isLocked: false,
         createdAt: now,
         updatedAt: now,
         createdBy: demoUserId,
       },
     ],
+    noteCategories: [],
     urlCategories: [
       {
         id: demoCatId,

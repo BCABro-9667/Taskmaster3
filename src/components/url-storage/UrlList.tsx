@@ -33,6 +33,7 @@ import {
 import { MoreVertical, Edit, Trash2, Copy, Globe } from 'lucide-react';
 import { UrlForm } from './UrlForm';
 import { getCurrentUser } from '@/lib/client-auth';
+import { truncateTextWithEllipsis } from '@/lib/workspace-helpers';
 
 interface UrlListProps {
   urls: Url[];
@@ -84,7 +85,8 @@ export function UrlList({ urls, categories }: UrlListProps) {
               <div className="flex-grow min-w-0">
                 <div className="flex items-center gap-2">
                   <a href={url.url} target="_blank" rel="noopener noreferrer" title={url.url} className="text-sm font-medium text-primary hover:underline truncate">
-                    {url.url.length > 30 ? `${url.url.substring(0, 30)}...` : url.url}
+                    <span className="sm:hidden">{truncateTextWithEllipsis(url.url, 30)}</span>
+                    <span className="hidden sm:inline">{truncateTextWithEllipsis(url.url, 60)}</span>
                   </a>
                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => copyToClipboard(url.url)}>
                     <Copy className="h-4 w-4" />

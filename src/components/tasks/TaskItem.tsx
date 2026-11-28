@@ -5,7 +5,7 @@ import type { Task, Assignee } from '@/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { TaskStatusBadge } from './TaskStatusBadge';
-import { CalendarDays, Edit3, Trash2, UserCircle, MoreVertical, Circle, CheckCircle2, StickyNote, Pin, PinOff } from 'lucide-react';
+import { CalendarDays, Edit3, Trash2, UserCircle, MoreVertical, Circle, CheckCircle2, StickyNote, Pin, PinOff, Eye, EyeOff } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { updateTask as updateTaskApi } from '@/lib/tasks';
@@ -56,6 +56,7 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isEditNoteDialogOpen, setIsEditNoteDialogOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const isMobile = useIsMobile();
 
   const assignedAssignee = task.assignedTo;
@@ -160,7 +161,7 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
                 )}
                 {task.title}
               </p>
-              {task.description && !isMobile && (
+              {task.description && showNotes && (
                 <p className={cn("text-xs sm:text-sm text-muted-foreground mt-1 break-words whitespace-pre-wrap", task.status === 'done' && 'line-through')}>
                   {task.description}
                 </p>
@@ -173,11 +174,6 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
                 )}
               >
                  <div className="flex flex-col gap-2 pt-2 border-t border-border/50">
-                   {task.description && (
-                      <p className={cn("text-sm text-muted-foreground break-words whitespace-pre-wrap", task.status === 'done' && 'line-through')}>
-                        {task.description}
-                      </p>
-                    )}
                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                        {assignedAssignee ? (
                         <Link href={`/assignees/${assignedAssignee.id}`} className="flex items-center gap-1 text-muted-foreground hover:underline" title={`View tasks for ${assignedAssignee.name}`} onClick={e => e.stopPropagation()}>
@@ -256,6 +252,16 @@ export function TaskItem({ task, assignableUsers, onDeleteTask, onUpdateTask, on
                       )}
                       <span>{task.isPinned ? 'Unpin Task' : 'Pin Task'}</span>
                     </DropdownMenuItem>
+                    {task.description && (
+                      <DropdownMenuItem onSelect={() => setShowNotes((prev) => !prev)}>
+                        {showNotes ? (
+                          <EyeOff className="mr-2 h-4 w-4" />
+                        ) : (
+                          <Eye className="mr-2 h-4 w-4" />
+                        )}
+                        <span>{showNotes ? 'Hide Notes' : 'Show Notes'}</span>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => setIsEditNoteDialogOpen(true)} disabled={!canEditOrAddNote}>
                       <StickyNote className="mr-2 h-4 w-4" />
                       <span>{task.description ? 'Edit Note' : 'Add Note'}</span>

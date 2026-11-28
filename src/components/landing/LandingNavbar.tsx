@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
+import { PWAInstallButton } from '@/components/shared/PWAInstallButton';
 import {
   Sheet,
   SheetContent,
@@ -85,6 +86,7 @@ export function LandingNavbar() {
           </nav>
 
           <div className="flex items-center gap-2">
+            <PWAInstallButton compact />
             <ThemeToggle />
             <div className="hidden md:flex items-center gap-2">
               <Button variant="outline" onClick={() => openAuthModal('login')} className="rounded-full">Login</Button>

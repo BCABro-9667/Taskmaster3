@@ -20,6 +20,8 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { FeedbackForm } from '@/components/profile/FeedbackForm';
+import { Switch } from '@/components/ui/switch';
+import { getShowPendingTasksHeaderSetting, setShowPendingTasksHeaderSetting } from '@/lib/cache-utils';
 
 
 const profileFormSchema = z.object({
@@ -48,6 +50,7 @@ export default function ProfilePage() {
   const [currentUserForForm, setCurrentUserForForm] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [showPendingTasksHeader, setShowPendingTasksHeader] = useState(false);
 
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -78,6 +81,7 @@ export default function ProfilePage() {
     } else {
       router.replace('/login'); 
     }
+    setShowPendingTasksHeader(getShowPendingTasksHeaderSetting());
     setIsLoading(false);
   }, [form, router]);
   
@@ -265,6 +269,25 @@ export default function ProfilePage() {
                                 <p className="text-sm text-muted-foreground">Select your preferred color scheme.</p>
                                 <ThemeToggle />
                                 </div>
+                            </div>
+                            <Separator />
+                            <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                                <div className="space-y-0.5">
+                                    <Label htmlFor="show-pending-header-switch" className="text-base">
+                                        Pending Tasks Heading &amp; Actions
+                                    </Label>
+                                    <p className="text-sm text-muted-foreground">
+                                        Show or hide the Pending Tasks heading and action bar (refresh, search, filter, sort, print) on the dashboard.
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="show-pending-header-switch"
+                                    checked={showPendingTasksHeader}
+                                    onCheckedChange={(checked) => {
+                                        setShowPendingTasksHeader(checked);
+                                        setShowPendingTasksHeaderSetting(checked);
+                                    }}
+                                />
                             </div>
                         </CardContent>
                     </Card>

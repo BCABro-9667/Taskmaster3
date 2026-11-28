@@ -127,3 +127,31 @@ export function clearAllCache(): void {
     console.warn('Failed to clear cache:', error);
   }
 }
+
+export const SHOW_PENDING_HEADER_SETTING_KEY = 'taskmaster_show_pending_tasks_header';
+export const WORKSPACE_SETTINGS_CHANGED_EVENT = 'taskmaster:settings-changed';
+
+export function getShowPendingTasksHeaderSetting(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const lsVal = localStorage.getItem(SHOW_PENDING_HEADER_SETTING_KEY);
+    if (lsVal !== null) return lsVal === 'true';
+    const cookieVal = getAppCookie(SHOW_PENDING_HEADER_SETTING_KEY);
+    if (cookieVal !== null) return cookieVal === 'true';
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function setShowPendingTasksHeaderSetting(show: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const val = show ? 'true' : 'false';
+    localStorage.setItem(SHOW_PENDING_HEADER_SETTING_KEY, val);
+    setAppCookie(SHOW_PENDING_HEADER_SETTING_KEY, val);
+    window.dispatchEvent(new Event(WORKSPACE_SETTINGS_CHANGED_EVENT));
+  } catch (error) {
+    console.warn('Failed to save pending tasks header setting:', error);
+  }
+}

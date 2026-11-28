@@ -10,7 +10,11 @@ import { Loader2, RefreshCw, ListTodo, CheckCircle2, Search, Printer, ArrowUpDow
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { AssigneeFilterCapsules } from '@/components/tasks/AssigneeFilterCapsules';
 import { getCurrentUser as clientAuthGetCurrentUser } from '@/lib/client-auth';
-import { clearCache } from '@/lib/cache-utils';
+import {
+  clearCache,
+  getShowPendingTasksHeaderSetting,
+  WORKSPACE_SETTINGS_CHANGED_EVENT,
+} from '@/lib/cache-utils';
 import { filterTasksByAssigneeAndSearch, sortTasksWithPinned } from '@/lib/workspace-helpers';
 import { Input } from '@/components/ui/input';
 import {
@@ -71,6 +75,20 @@ export default function DashboardPage() {
   const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>([]);
   const [isDeleteAllConfirmOpen, setIsDeleteAllConfirmOpen] = useState(false);
   const [lastSelectedAssigneeId, setLastSelectedAssigneeId] = useState<string>('unassigned');
+  const [showPendingHeader, setShowPendingHeader] = useState(false);
+
+  useEffect(() => {
+    const syncSetting = () => {
+      setShowPendingHeader(getShowPendingTasksHeaderSetting());
+    };
+    syncSetting();
+    window.addEventListener(WORKSPACE_SETTINGS_CHANGED_EVENT, syncSetting);
+    window.addEventListener('storage', syncSetting);
+    return () => {
+      window.removeEventListener(WORKSPACE_SETTINGS_CHANGED_EVENT, syncSetting);
+      window.removeEventListener('storage', syncSetting);
+    };
+  }, []);
   
   useEffect(() => {
     const savedAssigneeId = localStorage.getItem('lastSelectedAssigneeId');
@@ -244,12 +262,13 @@ export default function DashboardPage() {
 
         <div className="space-y-8">
           <section className="dashboard-printable-area">
-            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-4 no-print">
-              <div className="flex items-center self-start sm:self-center">
+            {showPendingHeader && (
+            <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 no-print">
+              <div className="flex items-center self-start sm:self-center shrink-0">
                 <ListTodo className="mr-3 h-6 w-6 text-primary" />
                 <h2 className="text-2xl font-semibold font-headline">Pending Tasks ({filteredAndSortedTasks.length})</h2>
               </div>
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 w-full sm:w-auto sm:ml-auto shrink-0">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button variant="outline" size="icon" className="shrink-0" onClick={handleDataRefresh} disabled={isFetchingTasks} aria-label="Refresh tasks">
@@ -260,7 +279,7 @@ export default function DashboardPage() {
                     <p>Refresh</p>
                   </TooltipContent>
                 </Tooltip>
-                <div className="relative flex-1 min-w-[120px] sm:flex-grow-0">
+                <div className="relative flex-1 sm:flex-initial sm:w-56 min-w-[140px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                     <Input
                       type="search"
@@ -274,7 +293,7 @@ export default function DashboardPage() {
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="outline" size="icon">
+                        <Button variant="outline" size="icon" className="relative shrink-0" aria-label="Filter by Assignee">
                           <Filter className="h-4 w-4" />
                           {selectedAssigneeIds.length > 0 && <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{selectedAssigneeIds.length}</span>}
                         </Button>
@@ -311,7 +330,7 @@ export default function DashboardPage() {
                    <Tooltip>
                     <TooltipTrigger asChild>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="outline" size="icon">
+                        <Button variant="outline" size="icon" className="shrink-0" aria-label="Sort tasks">
                           <ArrowUpDown className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -331,7 +350,7 @@ export default function DashboardPage() {
                 </DropdownMenu>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" onClick={handlePrint}>
+                    <Button variant="outline" size="icon" className="shrink-0" onClick={handlePrint} aria-label="Print tasks">
                       <Printer className="h-4 w-4" />
                     </Button>
                   </TooltipTrigger>
@@ -341,6 +360,7 @@ export default function DashboardPage() {
                 </Tooltip>
               </div>
             </div>
+            )}
             {currentUser?.id && (
               <>
                 <TaskList 

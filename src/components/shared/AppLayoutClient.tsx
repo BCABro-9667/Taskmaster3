@@ -4,7 +4,7 @@ import type { User } from '@/types';
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getTasks, getAssignees } from '@/lib/tasks';
-import { getNotes } from '@/lib/notes';
+import { getNotes, getNoteCategories } from '@/lib/notes';
 import { getUrls, getUrlCategories } from '@/lib/url-storage';
 import { getCache, setCache } from '@/lib/cache-utils';
 import { mergeBackgroundWithPending } from '@/lib/workspace-helpers';
@@ -41,6 +41,12 @@ export function AppLayoutClient({ user, children }: AppLayoutClientProps) {
                     const merged = mergeBackgroundWithPending(notes, queryClient.getQueryData(['notes', userId, 'list']));
                     setCache(`notes_${userId}`, merged);
                     queryClient.setQueryData(['notes', userId, 'list'], merged);
+                }
+                if (!getCache(`note_categories_${userId}`)) {
+                    const noteCategories = await getNoteCategories(userId);
+                    const merged = mergeBackgroundWithPending(noteCategories, queryClient.getQueryData(['notes', userId, 'categories']));
+                    setCache(`note_categories_${userId}`, merged);
+                    queryClient.setQueryData(['notes', userId, 'categories'], merged);
                 }
                 if (!getCache(`urls_${userId}`)) {
                     const urls = await getUrls(userId);

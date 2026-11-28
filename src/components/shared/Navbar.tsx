@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from '@/lib/utils';
 import { ThemeToggle } from './ThemeToggle';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export function Navbar() {
   const router = useRouter();
@@ -114,6 +115,7 @@ export function Navbar() {
               </div>
             )}
 
+            <PWAInstallButton compact />
             <ThemeToggle />
 
             {currentUser ? (

@@ -103,39 +103,59 @@ export default function AssigneeDetailPage() {
   };
   
   const handleMarkTaskAsComplete = async (taskId: string) => {
-    updateTask({ id: taskId, updates: { status: 'done' } }, {
-      onSuccess: () => {
-        toast({
-          title: "Task Updated",
-          description: "Task marked as complete.",
-        });
-      },
-      onError: (error) => {
-        toast({
-          variant: 'destructive',
-          title: 'Error Updating Task',
-          description: `Could not mark the task as complete. ${error.message || 'Please try again.'}`,
-        });
-      },
-    });
+    if (!currentUser?.id) return;
+    start();
+    try {
+      await updateTask(currentUser.id, taskId, { status: 'done' });
+      handleDataRefresh();
+      toast({
+        title: "Task Updated",
+        description: "Task marked as complete.",
+      });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Error Updating Task',
+        description: `Could not mark the task as complete. ${(error as Error).message || 'Please try again.'}`,
+      });
+    } finally {
+      complete();
+    }
   };
 
   const handleMarkTaskAsPending = async (taskId: string) => {
-    updateTask({ id: taskId, updates: { status: 'todo' } }, {
-      onSuccess: () => {
-        toast({
-          title: "Task Updated",
-          description: "Task marked as pending.",
-        });
-      },
-      onError: (error) => {
-        toast({
-          variant: 'destructive',
-          title: 'Error Updating Task',
-          description: `Could not move the task to pending. ${error.message || 'Please try again.'}`,
-        });
-      },
-    });
+    if (!currentUser?.id) return;
+    start();
+    try {
+      await updateTask(currentUser.id, taskId, { status: 'todo' });
+      handleDataRefresh();
+      toast({
+        title: "Task Updated",
+        description: "Task marked as pending.",
+      });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Error Updating Task',
+        description: `Could not move the task to pending. ${(error as Error).message || 'Please try again.'}`,
+      });
+    } finally {
+      complete();
+    }
+  };
+
+  const handleTogglePin = async (taskId: string, isPinned: boolean) => {
+    if (!currentUser?.id) return;
+    try {
+      await updateTask(currentUser.id, taskId, { isPinned });
+      handleDataRefresh();
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Error Updating Task',
+        description: `Could not ${isPinned ? 'pin' : 'unpin'} the task. ${(error as Error).message || 'Please try again.'}`,
+      });
+    }
   };
   
   const getAssigneeInitials = (name: string | undefined) => {
@@ -204,59 +224,51 @@ export default function AssigneeDetailPage() {
       </div>
       
       <div className="printable-content">
-        <Card className="shadow-lg screen-view bg-card/60">
-          <CardHeader className="flex flex-col md:flex-row items-center gap-4">
-            <Avatar className="h-24 w-24 border-4 border-primary/20">
-               {assignee.profileImageUrl && <AvatarImage src={assignee.profileImageUrl} alt={assignee.name || ''} />}
-               <AvatarFallback className="text-3xl bg-muted">{getAssigneeInitials(assignee.name)}</AvatarFallback>
-            </Avatar>
-            <div className="text-center md:text-left">
-              <CardTitle className="text-3xl font-headline text-primary flex items-center justify-center md:justify-start">
-                {assignee.name}
-              </CardTitle>
-              {assignee.designation && (
-                <CardDescription className="text-lg flex items-center mt-1 justify-center md:justify-start">
-                  <Briefcase className="mr-2 h-5 w-5 text-muted-foreground" />
-                  {assignee.designation}
-                </CardDescription>
-              )}
+        <Card className="shadow-lg bg-card/60 assignee-print-header">
+          <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex flex-col sm:flex-row items-center gap-4">
+              <Avatar className="h-20 w-20 sm:h-24 sm:w-24 border-4 border-primary/20 shrink-0">
+                {assignee.profileImageUrl && <AvatarImage src={assignee.profileImageUrl} alt={assignee.name || ''} className="object-cover" />}
+                <AvatarFallback className="text-3xl bg-muted">{getAssigneeInitials(assignee.name)}</AvatarFallback>
+              </Avatar>
+              <div className="text-center sm:text-left">
+                <CardTitle className="text-2xl sm:text-3xl font-headline text-primary flex items-center justify-center sm:justify-start">
+                  {assignee.name}
+                </CardTitle>
+                {assignee.designation && (
+                  <CardDescription className="text-base sm:text-lg flex items-center mt-1 justify-center sm:justify-start">
+                    <Briefcase className="mr-2 h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground" />
+                    {assignee.designation}
+                  </CardDescription>
+                )}
+              </div>
+            </div>
+
+            <div className="assignee-print-stats grid grid-cols-3 gap-3 sm:gap-6 md:ml-auto border-t md:border-t-0 md:border-l border-border pt-4 md:pt-0 md:pl-6 w-full md:w-auto">
+              <div className="flex flex-col items-center md:items-start text-center md:text-left">
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground">
+                  <Sigma className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>Total Tasks</span>
+                </div>
+                <div className="text-xl sm:text-2xl font-bold mt-0.5">{totalTasks}</div>
+              </div>
+              <div className="flex flex-col items-center md:items-start text-center md:text-left">
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground">
+                  <Hourglass className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>Pending</span>
+                </div>
+                <div className="text-xl sm:text-2xl font-bold mt-0.5">{pendingTasks.length}</div>
+              </div>
+              <div className="flex flex-col items-center md:items-start text-center md:text-left">
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground">
+                  <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>Completed</span>
+                </div>
+                <div className="text-xl sm:text-2xl font-bold mt-0.5">{completedTasks.length}</div>
+              </div>
             </div>
           </CardHeader>
         </Card>
-        
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6 screen-view">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
-                <Sigma className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{totalTasks}</div>
-                <p className="text-xs text-muted-foreground">All assigned tasks</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Pending</CardTitle>
-                <Hourglass className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{pendingTasks.length}</div>
-                <p className="text-xs text-muted-foreground">Tasks in-progress or to-do</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Completed</CardTitle>
-                <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{completedTasks.length}</div>
-                <p className="text-xs text-muted-foreground">Tasks marked as done</p>
-              </CardContent>
-            </Card>
-        </div>
-
 
         <section className="mt-8">
           <div className="flex items-center mb-4 no-print">
@@ -271,6 +283,7 @@ export default function AssigneeDetailPage() {
             onUpdateTask={handleDataRefresh}
             onMarkTaskAsComplete={handleMarkTaskAsComplete}
             onMarkTaskAsPending={handleMarkTaskAsPending}
+            onTogglePin={handleTogglePin}
             emptyStateMessage={`${assignee.name} has no pending tasks.`}
             emptyStateTitle="All Caught Up!"
           />
